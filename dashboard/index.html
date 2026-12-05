@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NameVault</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#18202c; --mute:#5d6878; --line:#e3e6eb; --ok:#14804a; --okbg:#e6f4ec; --bad:#c0262d; --badbg:#fbe9ea; --warn:#9a6700; --warnbg:#fff4d6; --acc:#3451d1; }
+  * { box-sizing:border-box }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink) }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:16px 28px; display:flex; align-items:center; gap:16px; flex-wrap:wrap }
+  header h1 { font-size:18px; margin:0 }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600 }
+  .ok { background:var(--okbg); color:var(--ok) } .bad { background:var(--badbg); color:var(--bad) } .warn { background:var(--warnbg); color:var(--warn) } .mute { background:#eef0f3; color:var(--mute) }
+  main { max-width:1100px; margin:0 auto; padding:24px 28px 60px }
+  .grid { display:grid; grid-template-columns:2fr 1fr; gap:20px } @media (max-width:900px){ .grid { grid-template-columns:1fr } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:22px 0 10px }
+  code, .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; word-break:break-all }
+  a { color:var(--acc); text-decoration:none } a:hover { text-decoration:underline }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+  .spacer { flex:1 }
+  .count { font-variant-numeric:tabular-nums; font-weight:700; font-size:16px }
+  .kv { display:grid; grid-template-columns:110px 1fr; gap:4px 10px; margin-top:10px; font-size:13px } .kv div:nth-child(odd){ color:var(--mute) }
+  .report { border-top:1px solid var(--line); margin-top:12px; padding-top:6px; font-size:13.5px } .report h3 { font-size:13px; margin:12px 0 4px } .report p, .report ul { margin:4px 0 }
+  .reasons { margin:8px 0 0; padding-left:18px; color:var(--bad) }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 14px; cursor:pointer; font-weight:600 }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff } button:disabled { opacity:.45; cursor:not-allowed }
+  .checks div { padding:3px 0; font-size:13px }
+  .log div { font-size:12px; padding:2px 0; border-bottom:1px dashed var(--line) } .log { max-height:320px; overflow:auto }
+  .empty { color:var(--mute); font-style:italic }
+  details summary { cursor:pointer; color:var(--mute); font-size:12px }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ NameVault</h1>
+  <span id="name" class="mono"></span>
+  <span id="badge" class="pill mute">checking…</span>
+  <span class="spacer"></span>
+  <span id="wallet" class="mute" style="font-size:12px"></span>
+  <button id="connect">Connect Owner wallet</button>
+</header>
+<main>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <div class="row"><strong>Live website</strong><span class="spacer"></span><span id="siteVersion" class="pill mute"></span></div>
+        <div class="kv">
+          <div>contenthash</div><div class="mono" id="cid"></div>
+          <div>open</div><div id="siteLinks"></div>
+          <div>vault</div><div id="vault"></div>
+          <div>resolver</div><div id="resolver"></div>
+        </div>
+      </div>
+      <h2>Pending changes</h2>
+      <div id="pending"></div>
+      <h2>History</h2>
+      <div id="history"></div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">Invariants (namevault verify)</h2>
+      <div class="card checks" id="checks"><span class="empty">running…</span></div>
+      <h2>Guard activity</h2>
+      <div class="card log" id="log"></div>
+    </div>
+  </div>
+</main>
+<script>
+const ES = 'https://sepolia.etherscan.io';
+let S = null, account = null, skew = 0;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const short = (a) => a ? a.slice(0, 6) + '…' + a.slice(-4) : '';
+const addr = (a) => `<a class="mono" href="${ES}/address/${a}" target="_blank">${short(a)}</a>`;
+const txa = (h, label) => h ? `<a href="${ES}/tx/${h}" target="_blank">${label || short(h)} ↗</a>` : '';
+
+// Minimal markdown for the guard's reports (escaped first: report text is never trusted HTML).
+function md(src) {
+  const lines = esc(src).split(/\r?\n/); let out = '', list = false;
+  const inline = (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/_\(([^)]+)\)_/g, '<em>($1)</em>')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+  for (const l of lines) {
+    if (/^\s*[-*] /.test(l)) { if (!list) { out += '<ul>'; list = true } out += '<li>' + inline(l.replace(/^\s*[-*] /, '')) + '</li>'; continue }
+    if (list) { out += '</ul>'; list = false }
+    if (/^#{1,4} /.test(l)) out += '<h3>' + inline(l.replace(/^#+ /, '')) + '</h3>';
+    else if (l.trim()) out += '<p>' + inline(l) + '</p>';
+  }
+  return out + (list ? '</ul>' : '');
+}
+function countdown(release) {
+  const s = release - (Math.floor(Date.now() / 1000) + skew);
+  if (s <= 0) return { done: true, text: 'time lock over' };
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return { done: false, text: `${h}h ${String(m).padStart(2, '0')}m ${String(x).padStart(2, '0')}s` };
+}
+const roleCls = { GUARD_AGENT: 'ok', RELEASER: 'warn', OWNER: 'mute', UNKNOWN: 'bad' };
+function verdictPill(v) { return v ? `<span class="pill ${v.decision === 'ALLOW' ? 'ok' : 'bad'}">${v.decision === 'ALLOW' ? '✅ ALLOW' : '🚨 CANCEL'}</span>` : '<span class="pill mute">checking…</span>' }
+function statusPill(s) { return `<span class="pill ${s === 'COMPLETED' ? 'ok' : s === 'CANCELLED' ? 'bad' : s === 'PENDING' ? 'warn' : 'mute'}">${s}</span>` }
+
+function card(r, pending) {
+  const rec = r.rec, cd = countdown(rec.releaseTime);
+  const what = rec.fn === 'setContenthash'
+    ? `website → <code>${esc(rec.newCid)}</code> ${r.release ? `<span class="pill ok">release ${esc(r.release)}</span>` : '<span class="pill bad">not an official release</span>'}`
+    : `<code>${esc(rec.fn)}</code> <code>${esc(JSON.stringify(rec.args))}</code>`;
+  const isOwner = account && S && account.toLowerCase() === S.owner.toLowerCase();
+  const proposal = Object.values(S.proposed || {}).find((p) => p.txId === rec.txId);
+  return `<div class="card">
+    <div class="row"><strong>tx #${esc(rec.txId)}</strong> ${statusPill(rec.status)} ${verdictPill(r.verdict)}
+      <span class="pill ${roleCls[rec.requesterRole]}">by ${esc(rec.requesterRole)}</span><span class="spacer"></span>
+      ${pending ? `<span class="count" data-release="${rec.releaseTime}">${cd.text}</span>` : ''}</div>
+    <div style="margin-top:8px">${what}</div>
+    <div class="kv">
+      <div>requester</div><div>${addr(rec.requester)}</div>
+      <div>releases at</div><div>${new Date(rec.releaseTime * 1000).toLocaleString()}</div>
+      ${proposal?.hash ? `<div>proposed</div><div>${txa(proposal.hash, 'guard request tx')}</div>` : ''}
+      ${r.action?.hash ? `<div>guard action</div><div>${r.action.ok ? '✅' : '❌'} ${txa(r.action.hash, 'cancel tx')}</div>` : ''}
+    </div>
+    ${r.verdict?.reasons?.length ? `<ul class="reasons">${r.verdict.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${r.verdict ? `<details style="margin-top:8px"><summary>all checks</summary>${r.verdict.checks.map((c) => `<div style="font-size:12.5px">${c.pass ? '✅' : c.reportOnly ? '🚩' : '❌'} <strong>${esc(c.id)}</strong> ${esc(c.detail)}</div>`).join('')}</details>` : ''}
+    ${r.report ? `<div class="report">${md(r.report.markdown)}<div class="mute" style="font-size:11px;color:var(--mute)">report: ${esc(r.report.source)}. Written from code-produced facts; it never triggers on-chain actions.</div></div>` : ''}
+    ${pending ? `<div class="row" style="margin-top:12px">
+      <button class="primary" data-approve="${rec.txId}" ${isOwner && cd.done ? '' : 'disabled'} title="${isOwner ? (cd.done ? '' : 'time lock not over yet') : 'connect the Owner wallet'}">Approve (Owner)</button>
+      <button data-cancel="${rec.txId}" ${isOwner ? '' : 'disabled'}>Cancel (Owner)</button></div>` : ''}
+  </div>`;
+}
+
+async function refresh() {
+  try {
+    S = await (await fetch('/api/state')).json();
+    skew = S.now - Math.floor(Date.now() / 1000);
+    $('name').textContent = S.name;
+    $('cid').textContent = S.currentCid || '—';
+    $('siteVersion').textContent = S.currentRelease ? `official ${S.currentRelease}` : 'unknown CID';
+    $('siteVersion').className = 'pill ' + (S.currentRelease ? 'ok' : 'bad');
+    $('siteLinks').innerHTML = S.currentCid ? `<a href="${S.gateway}/ipfs/${S.currentCid}" target="_blank">public gateway ↗</a> · <a href="/site?cid=${S.currentCid}" target="_blank">local content-addressed copy ↗</a>` : '';
+    $('vault').innerHTML = addr(S.vault); $('resolver').innerHTML = addr(S.resolver);
+    const pend = S.records.filter((r) => r.rec.status === 'PENDING'), hist = S.records.filter((r) => r.rec.status !== 'PENDING');
+    $('pending').innerHTML = pend.length ? pend.map((r) => card(r, true)).join('') : '<div class="card empty">No pending changes.</div>';
+    $('history').innerHTML = hist.length ? hist.map((r) => card(r, false)).join('') : '<div class="card empty">Nothing yet.</div>';
+    $('log').innerHTML = S.log.map((l) => `<div><span class="mute">${new Date(l.t).toLocaleTimeString()}</span> ${esc(l.msg).replace(/(https:\/\/sepolia\.etherscan\.io\/tx\/0x[0-9a-f]+)/g, '<a href="$1" target="_blank">tx ↗</a>')}</div>`).join('');
+  } catch (e) { $('badge').textContent = 'guard API unreachable'; $('badge').className = 'pill bad'; }
+}
+async function refreshVerify() {
+  const checks = await (await fetch('/api/verify')).json();
+  const bad = checks.filter((c) => !c.ok).length;
+  $('badge').textContent = bad ? `❌ ${bad} invariant(s) failing` : `✅ protected · ${checks.length}/${checks.length} invariants`;
+  $('badge').className = 'pill ' + (bad ? 'bad' : 'ok');
+  $('checks').innerHTML = checks.map((c) => `<div>${c.ok ? '✅' : '❌'} ${esc(c.label)}</div>`).join('');
+}
+setInterval(() => document.querySelectorAll('[data-release]').forEach((el) => { el.textContent = countdown(+el.dataset.release).text }), 1000);
+
+// Owner actions through the injected wallet (MetaMask etc. on Sepolia). Calldata comes from the guard API.
+async function ensureSepolia() {
+  try { await ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] }) } catch (e) { console.log('switch chain:', e) }
+}
+$('connect').onclick = async () => {
+  if (!window.ethereum) { $('wallet').textContent = 'no injected wallet found'; return }
+  [account] = await ethereum.request({ method: 'eth_requestAccounts' });
+  await ensureSepolia();
+  const owner = S && account.toLowerCase() === S.owner.toLowerCase();
+  $('wallet').textContent = `${short(account)} ${owner ? '(Owner ✓)' : '(not the Owner)'}`;
+  refresh();
+};
+document.addEventListener('click', async (ev) => {
+  const a = ev.target.dataset?.approve, c = ev.target.dataset?.cancel;
+  if (!a && !c) return;
+  const r = S.records.find((x) => x.rec.txId === (a || c));
+  ev.target.disabled = true; ev.target.textContent = 'confirm in wallet…';
+  try {
+    await ensureSepolia();
+    const hash = await ethereum.request({ method: 'eth_sendTransaction', params: [{ from: account, to: S.vault, data: a ? r.approveCalldata : r.cancelCalldata, gas: '0xE4E1C0' }] });
+    ev.target.outerHTML = `<span>sent ${txa(hash, 'tx')}: the guard will pick up the new status</span>`;
+  } catch (e) { ev.target.textContent = 'failed: ' + (e.message || e).toString().slice(0, 80) }
+});
+refresh(); refreshVerify();
+setInterval(refresh, 4000); setInterval(refreshVerify, 120000);
+</script>
+</body>
+</html>

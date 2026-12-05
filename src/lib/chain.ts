@@ -29,7 +29,7 @@ export interface SendResult {
 export interface Chain {
   mode: 'sim' | 'live';
   client: PublicClient; // hand this to the SDK
-  send(label: string, from: PrivateKeyAccount, to: Address, data: Hex, opts?: { gas?: bigint; value?: bigint }): Promise<SendResult>;
+  send(label: string, from: PrivateKeyAccount, to: Address, data: Hex, opts?: { gas?: bigint; value?: bigint; broadcastRevert?: boolean }): Promise<SendResult>;
   now(): Promise<bigint>;
   advance(seconds: bigint): Promise<void>;
 }
@@ -165,25 +165,47 @@ export async function simChain(rpcUrl = process.env.SEPOLIA_RPC_URL || DEFAULT_R
   };
 }
 
+export const ETHERSCAN = 'https://sepolia.etherscan.io';
+export const txLink = (h?: string) => (h ? `${ETHERSCAN}/tx/${h}` : '(not broadcast)');
+export const addrLink = (a: string) => `${ETHERSCAN}/address/${a}`;
+
+/**
+ * Live Sepolia backend.
+ * - Every send is dry-run with eth_call first: the return data (e.g. a new txId) and any revert reason
+ *   are decoded from it. An expected revert is NOT broadcast unless opts.broadcastRevert is set, in which
+ *   case it is mined anyway (explicit gas, no estimate) so the revert is visible on Etherscan.
+ * - Fees are set explicitly: Sepolia base fee is tiny, and the default priority fee times a 100M gas
+ *   limit (Bloxchain clone) would demand ~0.1 ETH of balance up front.
+ */
 export async function liveChain(rpcUrl = process.env.SEPOLIA_RPC_URL): Promise<Chain> {
   if (!rpcUrl) throw new Error('live mode needs SEPOLIA_RPC_URL');
-  const client = createPublicClient({ chain: sepolia, transport: http(rpcUrl, { timeout: 120_000 }) }) as PublicClient;
+  const client = createPublicClient({ chain: sepolia, transport: http(rpcUrl, { timeout: 120_000, retryCount: 5 }) }) as PublicClient;
+  async function fees() {
+    const blk = await client.getBlock();
+    const base = blk.baseFeePerGas ?? 1_000_000n;
+    const prio = 50_000_000n; // 0.05 gwei
+    return { maxFeePerGas: base * 3n + prio, maxPriorityFeePerGas: prio };
+  }
   return {
     mode: 'live',
     client,
     async send(label, from, to, data, opts = {}) {
-      // Dry-run first: an expected revert is recorded from eth_call and not broadcast (saves gas).
+      let returnData: Hex = '0x';
+      let dryRevert: string | undefined;
       try {
-        await client.call({ account: from.address, to, data, value: opts.value, gas: opts.gas });
+        const res = await client.call({ account: from.address, to, data, value: opts.value, gas: opts.gas });
+        returnData = (res.data ?? '0x') as Hex;
       } catch (e: any) {
-        const raw = e?.cause?.data ?? e?.data ?? e?.cause?.cause?.data;
-        return { ok: false, label, returnData: '0x', logs: [], gasUsed: 0n, revert: decodeRevert(raw, e?.shortMessage ?? 'reverted') };
+        const raw = e?.cause?.data ?? e?.data ?? e?.cause?.cause?.data ?? e?.walk?.((x: any) => x?.data)?.data;
+        dryRevert = decodeRevert(raw, e?.shortMessage ?? 'reverted');
+        if (!opts.broadcastRevert) return { ok: false, label, returnData: '0x', logs: [], gasUsed: 0n, revert: dryRevert };
       }
-      const wallet = createWalletClient({ chain: sepolia, account: from, transport: http(rpcUrl) });
-      const hash = await wallet.sendTransaction({ to, data, value: opts.value, gas: opts.gas });
+      const wallet = createWalletClient({ chain: sepolia, account: from, transport: http(rpcUrl, { retryCount: 5 }) });
+      const hash = await wallet.sendTransaction({ to, data, value: opts.value, gas: opts.gas, ...(await fees()) });
       const receipt = await client.waitForTransactionReceipt({ hash, timeout: 300_000 });
-      return { ok: receipt.status === 'success', label, returnData: '0x', logs: receipt.logs as Log[], gasUsed: receipt.gasUsed, hash,
-        revert: receipt.status === 'success' ? undefined : 'mined with status reverted' };
+      const ok = receipt.status === 'success';
+      return { ok, label, returnData, logs: receipt.logs as Log[], gasUsed: receipt.gasUsed, hash,
+        revert: ok ? undefined : (dryRevert ? `${dryRevert} (mined, status reverted)` : 'mined with status reverted') };
     },
     async now() { return (await client.getBlock()).timestamp; },
     async advance() { throw new Error('live mode cannot advance time: run the approve phase after the time lock'); },

@@ -1,0 +1,11 @@
+[
+  {
+    "version": "v1.0.0",
+    "cid": "bafkreifdb2vt5d5w2nyi7fyfqa5gzfmgdgzdmw3hnt2d7imfq3ngn4raee",
+    "commit": "a1b2c3d",
+    "builtAt": "2026-12-05T20:51:38.681Z",
+    "allowedContracts": [
+      "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
+    ]
+  }
+]

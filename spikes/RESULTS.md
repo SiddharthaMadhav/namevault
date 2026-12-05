@@ -1,5 +1,7 @@
 # Spike results (S1–S3)
 
+> **Update 2026-12-06:** option (c) was chosen and the S1–S3 flow now runs **live** on Sepolia through `npm run setup` and the `demo/` scripts. The resolver gets **no** `ROLE_UPGRADE` and no admin roles. Tx links are in README.md. Still owed: the post-24h Owner approve (`npm run demo:approve`, S3b).
+
 Status as of **2026-12-06**. Later build steps depend on this file (CLAUDE.md §6, §12).
 
 | Spike | Simulated on Sepolia state | Live Sepolia txs | Answer |

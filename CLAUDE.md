@@ -5,6 +5,19 @@
 
 ---
 
+## 0. Current status (2026-12-06, submission build)
+
+Scope was cut for the deadline. **Part 1 is live on Sepolia using S1 option (c), not NameHolder**:
+- The Owner EOA holds the name token. The vault holds the only `ROLE_SET_RESOLVER`, and the Owner revoked its own `SET_RESOLVER` and its admin.
+- The dedicated resolver gives the vault only `SET_CONTENTHASH|SET_TEXT|SET_ADDRESS`. No admin roles and no `ROLE_UPGRADE` for anyone.
+- Releases come from a local `releases.json`, not the GitHub Action. Bundles come from a content-addressed local store when no pinning service is set.
+- Unit-test suites are skipped. The live demo scripts in `demo/` are the checks: each prints ✅/❌ with an Etherscan link.
+- AI reports use OpenAI (`OPENAI_API_KEY` / `OPENAI_MODEL`), with a template fallback.
+- Layout is a single package (`src/`, `dashboard/`, `demo/`), not pnpm workspaces. See README.md.
+
+### Roadmap: NameHolder
+Build §5.4 next. NameHolder is a minimal immutable ERC-1155 receiver that holds the name token and exposes only vault-gated `setResolver` and `transferName`. It closes option (c)'s remaining gap: a leaked Owner key can transfer the token or let it lapse, though it can never redirect the resolver. Then register `NameHolder.setResolver/transferName` instead of `registry.setResolver`, and pin its code hash in `verify`.
+
 ## 1. What we are building
 
 **NameVault is an AI guard for a protocol's ENS name.** It proposes legitimate website updates, cancels hijack attempts, and **can never approve a change itself**.

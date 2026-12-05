@@ -1,0 +1,13 @@
+# secrets (CLAUDE.md §2.6)
+.env
+.env.*
+!.env.example
+# read-only reference clones
+ref/
+# local tools / deps / outputs
+.tools/
+node_modules/
+spikes/state/
+# runtime state
+guard-state.json
+*.log

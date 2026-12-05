@@ -7,5 +7,16 @@
     "allowedContracts": [
       "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
     ]
+  },
+  {
+    "version": "v2.0.0",
+    "cid": "bafkreiasiy5n2mjismyidx6a5wpwyred6w3ujwjefozvt46p7ah6yeae7m",
+    "commit": "e4f5a6b",
+    "builtAt": "2026-12-05T21:02:18.492Z",
+    "allowedContracts": [
+      "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
+      "0x1F98431c8aD98523631AE4a59f267346ea31F984"
+    ],
+    "notes": "limit orders"
   }
 ]

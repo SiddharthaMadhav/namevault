@@ -32,6 +32,11 @@ export async function runVerify(client: PublicClient, cfg: NVConfig): Promise<Ch
     const r = await regRoles(a);
     add((r & (REG.ROLE_SET_RESOLVER | REG.ROLE_SET_RESOLVER_ADMIN)) === 0n, `${who} holds no ROLE_SET_RESOLVER / admin on the name`);
   }
+  // roleCount packs one holder count per role at the role's bit: if Owner and vault hold disjoint roles and
+  // roleCount == ownerRoles | vaultRoles, nobody else holds ANY role on the name.
+  const ownerReg = await regRoles(cfg.owner);
+  const nameCounts = await rd(ENS.ETHRegistry, registryAbi, 'roleCount', [labelId]) as bigint;
+  add((ownerReg & vaultReg) === 0n && nameCounts === (ownerReg | vaultReg), 'nobody but the Owner and the vault holds any role on the name', `roleCount 0x${nameCounts.toString(16)}`);
   const currentResolver = await rd(ENS.ETHRegistry, registryAbi, 'getResolver', [cfg.label]) as Address;
   add(currentResolver.toLowerCase() === resolver.toLowerCase(), 'name points at the dedicated resolver', currentResolver);
   const approvals: string[] = [];

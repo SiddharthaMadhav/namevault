@@ -3,7 +3,10 @@
 //   2. mint the vault (Bloxchain BasicAccount, 1-day time lock)
 //   3. deploy the dedicated PermissionedResolver: only the vault holds SET_CONTENTHASH|SET_TEXT|SET_ADDRESS,
 //      nobody holds any admin or UPGRADE; initial records = v1 contenthash + `namevault` text
-//   4. register the name to the Owner with resolver = dedicated resolver
+//   4. NEW name: register it to the Owner with resolver = dedicated resolver
+//      EXISTING name (--adopt): the Owner must hold it with SET_RESOLVER + admin and be the only role holder;
+//      its current records (contenthash, common text keys, ETH address) are copied into the new resolver,
+//      then the Owner points the name at it (atomic switch, no downtime)
 //   5. Owner grants the vault ROLE_SET_RESOLVER, then revokes its own SET_RESOLVER + SET_RESOLVER_ADMIN
 //   6. guard config batches: register setContenthash/setText/setAddress (target resolver) and
 //      setResolver (target registry); whitelist each target
@@ -14,7 +17,7 @@ import { ABIS } from '@bloxchain/sdk';
 import { liveChain, txLink, addrLink, type SendResult } from './lib/chain.ts';
 import { actors } from './lib/keys.ts';
 import { cloneVault, guardBatch, roleBatch, roleHash, TxAction, GC_SEL, CORE_ROLE_HASHES, ACCOUNT_ABI } from './lib/blox.ts';
-import { ENS, REG, RES, registryAbi, resolverAbi, registerName, deployResolver, dnsEncode, encodeContenthash, call, read, universalContenthash } from './lib/ens.ts';
+import { ENS, REG, RES, REG_STATUS, COMMON_TEXT_KEYS, registryAbi, resolverAbi, registerName, deployResolver, dnsEncode, encodeContenthash, call, read, readRecords, universalContenthash, fmtRoles, type NameRecords } from './lib/ens.ts';
 import { CONFIG_PATH, INSTANCE_DIR, FN, sel, saveConfig, type NVConfig } from './lib/config.ts';
 import { getReleases } from './lib/releases.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -25,7 +28,11 @@ const name = (process.env.PROTECTED_NAME || 'myprotocol.eth').trim();
 const label = name.replace(/\.eth$/, '');
 if (label.includes('.')) throw new Error('PROTECTED_NAME must be a second-level .eth name');
 
-const cfg: NVConfig = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) : {
+const ADOPT = process.argv.includes('--adopt');
+const copyTextArg = (() => { const i = process.argv.indexOf('--copy-text'); return i >= 0 ? process.argv[i + 1].split(',').map((s) => s.trim()).filter(Boolean) : []; })();
+const labelId = BigInt(keccak256(toBytes(label)));
+
+const cfg: NVConfig & { mode?: 'register' | 'adopt'; adopted?: NameRecords & { textKeys: string[] } } = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) : {
   network: 'sepolia', name, label, registry: ENS.ETHRegistry,
   owner: A.owner.address, broadcaster: A.broadcaster.address, recovery: A.recovery, guard: A.guard.address, releaser: A.releaser.address,
   timelockSec: 86400, done: {}, txs: [],
@@ -48,6 +55,46 @@ async function step(key: string, fn: () => Promise<void>) {
 
 console.log(`NameVault setup for ${name} on Sepolia (instance: ${INSTANCE_DIR})\n`);
 
+// ---------- preflight: new name, or adopt an existing one ----------
+const REG_ROLES = { ROLE_SET_SUBREGISTRY: REG.ROLE_SET_SUBREGISTRY, ROLE_SET_SUBREGISTRY_ADMIN: REG.ROLE_SET_SUBREGISTRY_ADMIN,
+  ROLE_SET_RESOLVER: REG.ROLE_SET_RESOLVER, ROLE_SET_RESOLVER_ADMIN: REG.ROLE_SET_RESOLVER_ADMIN, ROLE_CAN_TRANSFER_ADMIN: REG.ROLE_CAN_TRANSFER_ADMIN, ROLE_RENEW: REG.ROLE_RENEW };
+// Configs from before the adopt path existed were always registrations.
+if (cfg.done.register && !cfg.mode) { cfg.mode = 'register'; cfg.done.preflight = true; saveConfig(cfg); }
+await step('preflight', async () => {
+  const st = await read<any>(chain, ENS.ETHRegistry, registryAbi, 'getState', [labelId]);
+  const status = REG_STATUS[Number(st.status)] ?? String(st.status);
+  console.log(`${name}: ${status}${status === 'REGISTERED' ? `, owner ${st.latestOwner}, expires ${new Date(Number(st.expiry) * 1000).toISOString().slice(0, 10)}` : ''}`);
+  if (status === 'AVAILABLE') {
+    if (ADOPT) throw new Error(`${name} is not registered: drop --adopt to register it`);
+    cfg.mode = 'register';
+    return;
+  }
+  if (status !== 'REGISTERED') throw new Error(`${name} is ${status}: cannot be registered or adopted`);
+  if (!ADOPT) throw new Error(`${name} is already registered. To put an existing name under NameVault run: npm run setup -- --adopt [--copy-text key1,key2]`);
+  // The Owner must hold the name, with SET_RESOLVER + admin, and be the ONLY account with roles on it.
+  const holder = await read<Address>(chain, ENS.ETHRegistry, registryAbi, 'ownerOf', [st.tokenId]);
+  if (holder.toLowerCase() !== A.owner.address.toLowerCase()) throw new Error(`${name} is held by ${holder}, not the Owner key ${A.owner.address}`);
+  const ownerRoles = await read<bigint>(chain, ENS.ETHRegistry, registryAbi, 'roles', [labelId, A.owner.address]);
+  const counts = await read<bigint>(chain, ENS.ETHRegistry, registryAbi, 'roleCount', [labelId]);
+  console.log(`   Owner roles: ${fmtRoles(ownerRoles, REG_ROLES)}`);
+  const need = REG.ROLE_SET_RESOLVER | REG.ROLE_SET_RESOLVER_ADMIN;
+  if ((ownerRoles & need) !== need) throw new Error('the Owner no longer holds ROLE_SET_RESOLVER + its admin on this name, so it cannot hand them to the vault');
+  // roleCount packs one 4-bit holder count per role, at the role's own bit: == ownerRoles ⇔ nobody else holds any role.
+  if (counts !== ownerRoles) throw new Error(`other accounts hold roles on ${name} (roleCount 0x${counts.toString(16)} vs Owner 0x${ownerRoles.toString(16)}): revoke them first`);
+  console.log('   ✅ Owner is the only role holder on the name');
+  for (const [who, a] of [['Guard', A.guard.address], ['Releaser', A.releaser.address], ['Broadcaster', A.broadcaster.address]] as const)
+    if (await read<boolean>(chain, ENS.ETHRegistry, registryAbi, 'isApprovedForAll', [A.owner.address, a])) throw new Error(`the Owner has an operator approval for the ${who}: revoke it first`);
+  // Copy what users see today.
+  const textKeys = [...new Set([...COMMON_TEXT_KEYS, ...copyTextArg])];
+  const rec = await readRecords(chain, name, textKeys);
+  cfg.mode = 'adopt';
+  cfg.adopted = { ...rec, textKeys };
+  console.log(`   current resolver: ${rec.resolver ?? 'none'}`);
+  console.log(`   records to copy:  contenthash ${rec.cid ?? rec.contenthash ?? '—'} | ETH ${rec.ethAddr ?? '—'} | text ${Object.keys(rec.texts).join(', ') || '—'}`);
+  console.log('   (not copied: other coin types, ABI, pubkey, interfaces, and text keys not listed; pass --copy-text to add keys)');
+});
+const MODE = cfg.mode!;
+
 await step('fund', async () => {
   for (const [who, addr, want] of [['guard', A.guard.address, '0.004'], ['releaser', A.releaser.address, '0.002']] as const) {
     const bal = await chain.client.getBalance({ address: addr });
@@ -68,10 +115,11 @@ await step('vault', async () => {
 });
 const vault = cfg.vault!;
 
-// The initial website is the first official release (add it with `npm run add-release`).
+// Initial website: an adopted name keeps its current contenthash; a new name starts at the first release.
 const firstRelease = (await getReleases())[0];
-if (!cfg.done.resolver && !firstRelease) throw new Error(`no release in ${INSTANCE_DIR}/releases.json: run "npm run add-release -- <site> --version v1.0.0" first`);
-const v1 = cfg.initialCid ?? firstRelease.cid;
+const keepHash = MODE === 'adopt' ? cfg.adopted?.contenthash ?? null : null;
+if (!cfg.done.resolver && !keepHash && !firstRelease) throw new Error(`no release in ${INSTANCE_DIR}/releases.json: run "npm run add-release -- <site> --version v1.0.0" first`);
+const v1 = cfg.initialCid ?? (keepHash ? (cfg.adopted?.cid ?? keepHash) : firstRelease.cid);
 const dns = dnsEncode(name);
 // Vault-only setter roles. No admin roles and no ROLE_UPGRADE for anyone: nobody can ever grant
 // resolver roles or upgrade the proxy (CLAUDE.md §5.2 hijack vectors closed, not just guarded).
@@ -79,21 +127,38 @@ const VAULT_RES_BITS = RES.ROLE_SET_CONTENTHASH | RES.ROLE_SET_TEXT | RES.ROLE_S
 
 await step('resolver', async () => {
   const nvText = JSON.stringify({ vault, timelockSec: 86400, guard: A.guard.address });
-  const d = await deployResolver(chain, A.owner, BigInt(keccak256(toBytes(`namevault:${name}:${vault}`))), [{ account: vault, roleBitmap: VAULT_RES_BITS }], [
-    call(resolverAbi, 'setContenthash', [dns, encodeContenthash(v1)]),
+  const calls = [
+    call(resolverAbi, 'setContenthash', [dns, keepHash ?? encodeContenthash(v1)]),
     call(resolverAbi, 'setText', [dns, 'namevault', nvText]),
-  ]);
+  ];
+  if (MODE === 'adopt') {
+    for (const [k, v] of Object.entries(cfg.adopted!.texts)) if (k !== 'namevault') calls.push(call(resolverAbi, 'setText', [dns, k, v]));
+    if (cfg.adopted!.ethAddr) calls.push(call(resolverAbi, 'setAddress', [dns, 60n, cfg.adopted!.ethAddr]));
+  }
+  const d = await deployResolver(chain, A.owner, BigInt(keccak256(toBytes(`namevault:${name}:${vault}`))), [{ account: vault, roleBitmap: VAULT_RES_BITS }], calls);
   cfg.resolver = d.resolver; cfg.initialCid = v1;
-  record(`deploy dedicated PermissionedResolver (vault-only roles, contenthash = v1) → ${d.resolver}`, d);
+  record(`deploy dedicated PermissionedResolver (vault-only roles, ${MODE === 'adopt' ? `${calls.length - 1} copied record(s)` : 'contenthash = v1'}) → ${d.resolver}`, d);
 });
 const resolver = cfg.resolver!;
 
-await step('register', async () => {
+if (MODE === 'register') await step('register', async () => {
   const r = await registerName(chain, A.owner, label, A.owner.address, resolver, console.log);
   record(`register ${name} (owner = Owner EOA, resolver = dedicated resolver, 1 year, MockUSDC)`, r);
 });
+if (MODE === 'adopt') await step('pointResolver', async () => {
+  // The Owner still holds SET_RESOLVER at this point; this is its last use of it.
+  const r = await chain.send('setResolver', A.owner, ENS.ETHRegistry, call(registryAbi, 'setResolver', [labelId, resolver]), { gas: 500_000n });
+  record(`Owner points the existing name at the dedicated resolver (was ${cfg.adopted!.resolver ?? 'none'})`, r);
+  // Nothing users see may change: compare before/after through the Universal Resolver.
+  const after = await readRecords(chain, name, cfg.adopted!.textKeys);
+  const before = cfg.adopted!;
+  const diffs: string[] = [];
+  if ((after.contenthash ?? null) !== (before.contenthash ?? null)) diffs.push(`contenthash ${before.contenthash} → ${after.contenthash}`);
+  if ((after.ethAddr ?? null)?.toLowerCase() !== (before.ethAddr ?? null)?.toLowerCase()) diffs.push(`ETH ${before.ethAddr} → ${after.ethAddr}`);
+  for (const k of before.textKeys) if ((before.texts[k] ?? '') !== (after.texts[k] ?? '')) diffs.push(`text ${k}`);
+  console.log(diffs.length ? `⚠️  records differ after the switch: ${diffs.join('; ')}` : '✅ records unchanged after the switch (Universal Resolver)');
+});
 
-const labelId = BigInt(keccak256(toBytes(label)));
 await step('grantVaultSetResolver', async () => {
   const r = await chain.send('grantRoles', A.owner, ENS.ETHRegistry, call(registryAbi, 'grantRoles', [labelId, REG.ROLE_SET_RESOLVER, vault]), { gas: 1_000_000n });
   record('Owner grants the vault ROLE_SET_RESOLVER on the name', r);

@@ -1,0 +1,98 @@
+{
+  "network": "sepolia",
+  "name": "nvadopt28691.eth",
+  "label": "nvadopt28691",
+  "registry": "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4",
+  "owner": "0x26c2Ad786b251BE3A563928d375D184e8aDC136f",
+  "broadcaster": "0xE22f3BA8c4589604aCFBCAC5904db8d93Ab5Be47",
+  "recovery": "0x1995599f578aE01c798E6425daf24e211870Cef0",
+  "guard": "0xa4D62c675640e30F79d4d1c3210Cb8dCFca5e558",
+  "releaser": "0xe758c18825d8A6353B11F800c7d4BDD24099D482",
+  "timelockSec": 86400,
+  "done": {
+    "preflight": true,
+    "fund": true,
+    "vault": true,
+    "resolver": true,
+    "pointResolver": true,
+    "grantVaultSetResolver": true,
+    "ownerRevokesResolver": true,
+    "guardBatchA": true,
+    "guardBatchB": true,
+    "roles1": true,
+    "roles2": true,
+    "roles3": true
+  },
+  "txs": [
+    {
+      "step": "mint vault (BasicFactory.cloneBloxDeterministic, 1-day lock) → 0x6E018D1709f648647476aF7521d3Db8A4AEC82CB",
+      "hash": "0x977251a51d18d450e914bbf5af357a48bca1521fbda17dfd935f46915caca2a4"
+    },
+    {
+      "step": "deploy dedicated PermissionedResolver (vault-only roles, 5 copied record(s)) → 0xe5e12Ee01439a0e3b4A88D5239fdDAECD6EAbE4b",
+      "hash": "0x675d850a2788237a6861eb3d5b3bbc939fa229e907930c561b1f620653eae3fe"
+    },
+    {
+      "step": "Owner points the existing name at the dedicated resolver (was 0x9C6EA5b38fdC6476c081513AD2D38A0779312786)",
+      "hash": "0x79d8836ac2cb7fc2b43a0e24925b795650ca45209e451f82ab33bfaca5e3a830"
+    },
+    {
+      "step": "Owner grants the vault ROLE_SET_RESOLVER on the name",
+      "hash": "0x441db5051eea4bdfeec78290984d22acba5506bbff9a8955ad095df6e083cefa"
+    },
+    {
+      "step": "Owner revokes its own ROLE_SET_RESOLVER + ROLE_SET_RESOLVER_ADMIN (nobody can re-grant it)",
+      "hash": "0x7ba0acee5f3b83e188b5e8f89eff86b7e9c29a5015d3440a07a68592d5a4ede7"
+    },
+    {
+      "step": "guard config batch A: register setContenthash + setText, whitelist the resolver",
+      "hash": "0xa4bc8a37e2bff2585d25d8befa272851a02dd7a19931ddf200c9bd807fa65e53"
+    },
+    {
+      "step": "guard config batch B: register setAddress (resolver) + setResolver (registry), whitelist targets",
+      "hash": "0x68250c224a1bd43169eea184854ab826560e88c881523b6d8f2bcd8563af163d"
+    },
+    {
+      "step": "role batch 1: create GUARD_AGENT + RELEASER, add their wallets",
+      "hash": "0xf007c315f146451ed850ddc4b892f0ad841a21a670fbc397e474328c3b2827ac"
+    },
+    {
+      "step": "role batch 2: GUARD_AGENT grants (request+cancel; cancel-only on setResolver; no approve)",
+      "hash": "0x0c0ceb39e2ff4a71fe7e99385ee4727537a270cce4ad27f8e7c71b9ed47e905a"
+    },
+    {
+      "step": "role batch 3: RELEASER (request contenthash) + OWNER (approve/cancel all)",
+      "hash": "0x41e6ce8b708dd77c21004de14f9555534fbf1a4f728f66f871d8543975330af5"
+    }
+  ],
+  "mode": "adopt",
+  "adopted": {
+    "resolver": "0x9C6EA5b38fdC6476c081513AD2D38A0779312786",
+    "contenthash": "0xe3010170122009dee1d5296edbdb27caf553622297ec053c607e93fc4fbbe1abd6855e625daa",
+    "cid": "bafybeiaj33q5kklo3pnspsxvknrcff7mau6ga7ut7rh3xynl22cv4ys5vi",
+    "texts": {
+      "url": "https://example.org",
+      "description": "a name that existed before NameVault",
+      "com.twitter": "example"
+    },
+    "ethAddr": "0x26c2ad786b251be3a563928d375d184e8adc136f",
+    "textKeys": [
+      "avatar",
+      "url",
+      "description",
+      "email",
+      "com.twitter",
+      "com.github",
+      "com.discord",
+      "org.telegram",
+      "header",
+      "notice",
+      "keywords",
+      "location"
+    ]
+  },
+  "vault": "0x6E018D1709f648647476aF7521d3Db8A4AEC82CB",
+  "vaultIndex": "1796528868",
+  "resolver": "0xe5e12Ee01439a0e3b4A88D5239fdDAECD6EAbE4b",
+  "initialCid": "bafybeiaj33q5kklo3pnspsxvknrcff7mau6ga7ut7rh3xynl22cv4ys5vi"
+}

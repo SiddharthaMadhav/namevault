@@ -57,7 +57,10 @@ export const registryAbi = parseAbi([
   'function unsafeTransfer(address to, uint256 tokenId, bytes data)',
   'function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes data)',
   'function isApprovedForAll(address account, address operator) view returns (bool)',
+  'function roleCount(uint256 anyId) view returns (uint256)',
+  'function getState(uint256 anyId) view returns ((uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource))',
 ]);
+export const REG_STATUS = ['AVAILABLE', 'RESERVED', 'REGISTERED'] as const;
 export const erc20Abi = parseAbi([
   'function mint(address to, uint256 amount)',
   'function approve(address spender, uint256 amount) returns (bool)',
@@ -83,6 +86,7 @@ export const resolverAbi = parseAbi([
 export const profileAbi = parseAbi([
   'function contenthash(bytes32 node) view returns (bytes)',
   'function text(bytes32 node, string key) view returns (string)',
+  'function addr(bytes32 node, uint256 coinType) view returns (bytes)',
 ]);
 export const universalResolverAbi = parseAbi([
   'function resolve(bytes name, bytes data) view returns (bytes, address)',
@@ -171,3 +175,31 @@ export const fmtRoles = (bm: bigint, table: Record<string, bigint>) =>
   bm === 0n ? 'none' : Object.entries(table).filter(([, v]) => typeof v === 'bigint' && (bm & v) === v).map(([k]) => k).join('|') || `0x${bm.toString(16)}`;
 
 export { namehash, toHex, encodeAbiParameters };
+
+/** Text keys copied when adopting an existing name (plus any passed with --copy-text). */
+export const COMMON_TEXT_KEYS = ['avatar', 'url', 'description', 'email', 'com.twitter', 'com.github', 'com.discord', 'org.telegram', 'header', 'notice', 'keywords', 'location'];
+
+export interface NameRecords { resolver: Address | null; contenthash: Hex | null; cid: string | null; texts: Record<string, string>; ethAddr: Hex | null }
+
+/** Read a name's current records through the Universal Resolver (what users actually see). */
+export async function readRecords(chain: Chain, name: string, textKeys: string[]): Promise<NameRecords> {
+  const node = namehash(name), dns = dnsEncode(name);
+  const ur = async (data: Hex) => {
+    try { return await read<[Hex, Address]>(chain, ENS.UniversalResolver, universalResolverAbi, 'resolve', [dns, data]); } catch { return null; }
+  };
+  const ch = await ur(call(profileAbi, 'contenthash', [node]));
+  const resolver = ch?.[1] ?? null;
+  const out: NameRecords = { resolver, contenthash: null, cid: null, texts: {}, ethAddr: null };
+  if (!resolver) return out;
+  const h = ch ? decodeFunctionResult({ abi: profileAbi, functionName: 'contenthash', data: ch[0] }) as Hex : '0x';
+  if (h && h !== '0x') { out.contenthash = h; try { out.cid = decodeContenthash(h); } catch { /* non-IPFS contenthash: copied as raw bytes */ } }
+  for (const k of textKeys) {
+    const t = await ur(call(profileAbi, 'text', [node, k]));
+    const v = t ? decodeFunctionResult({ abi: profileAbi, functionName: 'text', data: t[0] }) as string : '';
+    if (v) out.texts[k] = v;
+  }
+  const a = await ur(call(profileAbi, 'addr', [node, 60n]));
+  const av = a ? decodeFunctionResult({ abi: profileAbi, functionName: 'addr', data: a[0] }) as Hex : '0x';
+  if (av && av !== '0x') out.ethAddr = av;
+  return out;
+}

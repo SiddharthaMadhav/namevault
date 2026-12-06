@@ -1,13 +1,19 @@
 // namevault.config.json: written by `npm run setup`, read by everything else. Addresses only, no keys.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { keccak256, toBytes, type Address, type Hex } from 'viem';
 import { loadDotEnv } from './keys.ts';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
-export const CONFIG_PATH = resolve(ROOT, 'namevault.config.json');
-export const RELEASES_PATH = resolve(ROOT, 'releases.json');
-export const STATE_PATH = resolve(ROOT, 'guard-state.json');
+loadDotEnv();
+// Everything that belongs to ONE protected name lives in the instance folder (default ./instance,
+// override with NAMEVAULT_DIR). The code stays generic; the demo deployment lives in demo/instance.
+export const INSTANCE_DIR = resolve(ROOT, process.env.NAMEVAULT_DIR?.trim() || 'instance');
+export const CONFIG_PATH = resolve(INSTANCE_DIR, 'namevault.config.json');
+export const RELEASES_PATH = resolve(INSTANCE_DIR, 'releases.json');
+export const STATE_PATH = resolve(INSTANCE_DIR, 'guard-state.json');
+export const IPFS_STORE = resolve(INSTANCE_DIR, 'ipfs');
+export const ensureInstanceDir = () => mkdirSync(INSTANCE_DIR, { recursive: true });
 
 export const sel = (sig: string) => keccak256(toBytes(sig)).slice(0, 10) as Hex;
 export const FN = {
@@ -41,11 +47,11 @@ export interface NVConfig {
 
 export function loadConfig(): NVConfig {
   loadDotEnv();
-  if (!existsSync(CONFIG_PATH)) throw new Error('namevault.config.json not found: run `npm run setup` first');
+  if (!existsSync(CONFIG_PATH)) throw new Error(`${CONFIG_PATH} not found: run \`npm run setup\` first (or set NAMEVAULT_DIR)`);
   return JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
 }
-export const saveConfig = (c: NVConfig) => writeFileSync(CONFIG_PATH, JSON.stringify(c, null, 2) + '\n');
+export function saveConfig(c: NVConfig) { ensureInstanceDir(); writeFileSync(CONFIG_PATH, JSON.stringify(c, null, 2) + '\n'); }
 
 export interface Release { version: string; cid: string; commit: string; builtAt: string; allowedContracts: string[]; notes?: string }
 export const loadReleases = (): Release[] => (existsSync(RELEASES_PATH) ? JSON.parse(readFileSync(RELEASES_PATH, 'utf8')) : []);
-export const saveReleases = (r: Release[]) => writeFileSync(RELEASES_PATH, JSON.stringify(r, null, 2) + '\n');
+export function saveReleases(r: Release[]) { ensureInstanceDir(); writeFileSync(RELEASES_PATH, JSON.stringify(r, null, 2) + '\n'); }

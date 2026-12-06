@@ -1,5 +1,5 @@
 // Content-addressed bundle fetch. Tries the public gateway first, then a local content-addressed store
-// (demo/ipfs/<cid>). Bytes from either source are only accepted if they hash to the CID (raw codec,
+// (<instance>/ipfs/<cid>). Bytes from either source are only accepted if they hash to the CID (raw codec,
 // sha2-256), so the local store is exactly as trustworthy as a gateway. dag-pb CIDs (e.g. from a pinning
 // service) are accepted from the gateway as-is.
 import { CID } from 'multiformats/cid';
@@ -7,9 +7,8 @@ import * as raw from 'multiformats/codecs/raw';
 import { sha256 } from 'multiformats/hashes/sha2';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ROOT } from './config.ts';
-
-export const LOCAL_STORE = resolve(ROOT, 'demo/ipfs');
+import { IPFS_STORE as LOCAL_STORE } from './config.ts';
+export { LOCAL_STORE };
 
 export async function cidOfBytes(bytes: Uint8Array): Promise<string> {
   return CID.create(1, raw.code, await sha256.digest(bytes)).toString();

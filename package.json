@@ -2,9 +2,11 @@
   "name": "namevault",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "pin": "tsx scripts/pin-sites.ts",
+    "add-release": "tsx scripts/add-release.ts",
     "setup": "tsx src/setup.ts",
     "verify": "tsx src/verify.ts",
     "guard": "tsx src/guard/index.ts",
@@ -12,7 +14,8 @@
     "demo:attack": "tsx demo/attack.ts",
     "demo:guard-approve": "tsx demo/guard-approve.ts",
     "demo:approve": "tsx demo/owner-approve.ts",
-    "balances": "tsx scripts/balances.ts"
+    "balances": "tsx scripts/balances.ts",
+    "demo:build-sites": "tsx demo/build-sites.ts"
   },
   "dependencies": {
     "@bloxchain/sdk": "2.0.2",

@@ -80,19 +80,56 @@ These on-chain results are the checks. Every line was produced by the scripts in
 | ✅ | Site unchanged throughout: still v1 via the Universal Resolver | — |
 | ⏳ | Owner approves v2 after the lock ends (2026-12-06 21:02 UTC): `npm run demo:approve` | — |
 
-## Run it
+## Use NameVault for your own ENS name
 
-```bash
-npm install
-cp .env.example .env              # throwaway Sepolia keys; Owner, Broadcaster, Guard, Releaser must all differ
-npm run balances                  # which addresses need Sepolia ETH
-npx tsx scripts/build-sites.ts    # demo sites → CIDs, seeds releases.json with v1
-npm run setup                     # live setup; resumable; prints every tx hash
-npm run verify                    # ✅/❌ per invariant
-npm run guard                     # guard loop + dashboard at http://localhost:8787
+NameVault is self-hosted: you run it with your own keys. Everything that belongs to **one protected name** lives in one **instance folder**: `./instance/` by default, or `NAMEVAULT_DIR` in `.env`. The code stays generic.
+
+```
+instance/
+├─ namevault.config.json   # your vault, resolver, roles, every setup tx (written by setup)
+├─ releases.json           # your official releases: {version, cid, commit, allowedContracts}
+├─ ipfs/                   # content-addressed copies of your release bundles
+└─ guard-state.json        # guard memory: seen requests, verdicts, reports (gitignored)
 ```
 
-Demo (with the guard running in another terminal):
+**1. Install and configure**
+```bash
+npm install
+cp .env.example .env
+```
+In `.env`, set:
+- `PROTECTED_NAME`: your ENS name, e.g. `theirprotocol.eth`. It must be unregistered on Sepolia ENSv2, because setup registers it.
+- `SEPOLIA_RPC_URL`.
+- Four **different** throwaway keys (Owner, Broadcaster, Guard, Releaser) and a Recovery address.
+- Optional: `OPENAI_API_KEY` / `OPENAI_MODEL` for AI reports (a template report is used without them).
+- Leave `NAMEVAULT_DIR` empty to use `./instance`.
+
+**2. Fund the keys:** `npm run balances`. Only the Owner and Broadcaster need Sepolia ETH; setup tops up the Guard and Releaser from the Owner.
+
+**3. Add your site as the first official release.** It becomes the initial website.
+```bash
+npm run add-release -- ./path/to/site --version v1.0.0 --allow 0xYourContract1,0xYourContract2
+```
+`--allow` lists every contract address your site may contain. `add-release` prints the addresses it finds and warns about any you didn't allow: the guard refuses releases with unknown addresses.
+
+**4. Create the vault, resolver, name and roles, then check the result**
+```bash
+npm run setup     # live Sepolia; resumable; prints every tx hash
+npm run verify    # ✅/❌ per security invariant
+```
+
+**5. Run the guard** (on a server, 24/7). The dashboard is at http://localhost:8787, where the Owner connects a wallet to approve or cancel.
+```bash
+npm run guard
+```
+
+**6. Ship updates:** `npm run add-release -- ./site --version v1.1.0 --allow ...`. The guard checks the newest release, proposes it, and the Owner approves after 24h.
+
+To protect a second name, use a second instance folder (`NAMEVAULT_DIR=instances/other`).
+
+## Run the demo (myprotocol.eth)
+
+The live demo deployment is in `demo/instance/`. The demo scripts only run when `NAMEVAULT_DIR=demo/instance`, and refuse otherwise. Keep the guard running in another terminal.
 
 ```bash
 npm run demo:release-v2       # publish v2 → guard checks and proposes it (pending 24h)
@@ -101,24 +138,27 @@ npm run demo:guard-approve    # forbidden actions broadcast on purpose → on-ch
 npm run demo:approve          # ≥24h later: Owner approves v2 → site changes (or use the dashboard button)
 ```
 
-The dashboard shows each pending request with a countdown, the requester role, the verdict and failing checks, and the AI report, with Etherscan links. The Owner can approve or cancel from an injected wallet (MetaMask on Sepolia).
+The dashboard shows each pending request with a countdown, the requester role, the verdict and failing checks, and the AI report, with Etherscan links.
 
 ## Layout
 
 ```
-src/lib/        chain (live Sepolia, decoded reverts), Bloxchain + ENSv2 helpers, config, content-addressed IPFS fetch
-src/setup.ts    live setup CLI          src/verify.ts   invariant checks
-src/guard/      watcher (decode), checks (verdict), report (LLM), index (loop, actions, HTTP API)
-dashboard/      single-page dashboard served by the guard
-demo/           demo sites (v1, v2, evil), content-addressed store, demo scripts
-spikes/         S0–S3 research scripts + RESULTS.md (what the design is based on)
+src/lib/          chain (live Sepolia, decoded reverts), Bloxchain + ENSv2 helpers, config (instance paths), content-addressed IPFS
+src/setup.ts      live setup CLI            src/verify.ts   invariant checks
+src/guard/        watcher (decode), checks (verdict), report (LLM), index (loop, actions, HTTP API)
+scripts/          add-release, balances
+dashboard/        single-page dashboard served by the guard
+demo/             demo sites (v1, v2, evil), demo scripts, and demo/instance (the live myprotocol.eth deployment)
+spikes/           S0–S3 research scripts + RESULTS.md (what the design is based on)
 ```
 
 ## Honest limitations (hackathon scope)
 
 - **Name custody is option (c)**: the Owner EOA holds the name token, and the vault holds the only `ROLE_SET_RESOLVER`. A leaked Owner key could transfer the token (and its subregistry role) or let the name expire. It **cannot** redirect the resolver. NameHolder (below) fixes this.
-- **No pinning service was configured.** CIDs are real CIDv1 (raw, sha2-256). The guard tries the public gateway first, then a local content-addressed store (`demo/ipfs/`), and accepts bytes **only if they hash to the CID**.
-- The release manifest is a local `releases.json`. The GitHub Action that builds, pins and publishes the manifest is not built yet.
+- **No pinning service was configured.** CIDs are real CIDv1 (raw, sha2-256). The guard tries the public gateway first, then the instance's local content-addressed store (`<instance>/ipfs/`), and accepts bytes **only if they hash to the CID**.
+- The release manifest is a local `releases.json`, written by `npm run add-release`. The GitHub Action that builds, pins and publishes it is not built yet.
+- A release is a single HTML file (a raw CIDv1). Multi-file sites need a UnixFS build and a pinning service (roadmap).
+- Setup registers a **new** name. Bringing an already-registered name under NameVault is roadmap work.
 - The automated test suites were skipped for time. The live on-chain results above are the checks.
 
 ## Roadmap

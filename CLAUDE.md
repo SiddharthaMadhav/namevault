@@ -13,7 +13,7 @@ Scope was cut for the deadline. **Part 1 is live on Sepolia using S1 option (c),
 - Releases come from a local `releases.json`, not the GitHub Action. Bundles come from a content-addressed local store when no pinning service is set.
 - Unit-test suites are skipped. The live demo scripts in `demo/` are the checks: each prints ✅/❌ with an Etherscan link.
 - AI reports use OpenAI (`OPENAI_API_KEY` / `OPENAI_MODEL`), with a template fallback.
-- Layout is a single package (`src/`, `dashboard/`, `demo/`), not pnpm workspaces. See README.md.
+- Layout is a single package (`src/`, `dashboard/`, `demo/`), not pnpm workspaces. Per-name data (config, releases, IPFS store, guard state) lives in an instance folder: `./instance` by default, set with `NAMEVAULT_DIR`. The live demo is `demo/instance`. Releases are added with `npm run add-release`. See README.md.
 
 ### Roadmap: NameHolder
 Build §5.4 next. NameHolder is a minimal immutable ERC-1155 receiver that holds the name token and exposes only vault-gated `setResolver` and `transferName`. It closes option (c)'s remaining gap: a leaked Owner key can transfer the token or let it lapse, though it can never redirect the resolver. Then register `NameHolder.setResolver/transferName` instead of `registry.setResolver`, and pin its code hash in `verify`.

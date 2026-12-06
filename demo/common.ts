@@ -5,6 +5,9 @@ import { actors } from '../src/lib/keys.ts';
 import { loadConfig, STATE_PATH } from '../src/lib/config.ts';
 import { universalContenthash } from '../src/lib/ens.ts';
 import { readPending, readRecord } from '../src/guard/watcher.ts';
+import { assertDemoInstance } from './instance.ts';
+
+assertDemoInstance();
 
 export const cfg = loadConfig();
 export const A = actors(true);

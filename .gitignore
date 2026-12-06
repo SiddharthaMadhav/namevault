@@ -9,5 +9,5 @@ ref/
 node_modules/
 spikes/state/
 # runtime state
-guard-state.json
+**/guard-state.json
 *.log

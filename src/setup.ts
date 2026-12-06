@@ -15,7 +15,7 @@ import { liveChain, txLink, addrLink, type SendResult } from './lib/chain.ts';
 import { actors } from './lib/keys.ts';
 import { cloneVault, guardBatch, roleBatch, roleHash, TxAction, GC_SEL, CORE_ROLE_HASHES, ACCOUNT_ABI } from './lib/blox.ts';
 import { ENS, REG, RES, registryAbi, resolverAbi, registerName, deployResolver, dnsEncode, encodeContenthash, call, read, universalContenthash } from './lib/ens.ts';
-import { CONFIG_PATH, FN, sel, saveConfig, loadReleases, type NVConfig } from './lib/config.ts';
+import { CONFIG_PATH, INSTANCE_DIR, FN, sel, saveConfig, loadReleases, type NVConfig } from './lib/config.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
 const A = actors(true);
@@ -45,7 +45,7 @@ async function step(key: string, fn: () => Promise<void>) {
   saveConfig(cfg);
 }
 
-console.log(`NameVault setup for ${name} on Sepolia\n`);
+console.log(`NameVault setup for ${name} on Sepolia (instance: ${INSTANCE_DIR})\n`);
 
 await step('fund', async () => {
   for (const [who, addr, want] of [['guard', A.guard.address, '0.004'], ['releaser', A.releaser.address, '0.002']] as const) {
@@ -67,8 +67,10 @@ await step('vault', async () => {
 });
 const vault = cfg.vault!;
 
-const cids = JSON.parse(readFileSync('demo/cids.json', 'utf8'));
-const v1 = loadReleases().find((r) => r.cid === cids.v1)?.cid ?? cids.v1;
+// The initial website is the first official release (add it with `npm run add-release`).
+const firstRelease = loadReleases()[0];
+if (!cfg.done.resolver && !firstRelease) throw new Error(`no release in ${INSTANCE_DIR}/releases.json: run "npm run add-release -- <site> --version v1.0.0" first`);
+const v1 = cfg.initialCid ?? firstRelease.cid;
 const dns = dnsEncode(name);
 // Vault-only setter roles. No admin roles and no ROLE_UPGRADE for anyone: nobody can ever grant
 // resolver roles or upgrade the proxy (CLAUDE.md §5.2 hijack vectors closed, not just guarded).

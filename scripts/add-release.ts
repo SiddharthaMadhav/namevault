@@ -13,7 +13,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execSync } from 'node:child_process';
 import { buildCar, cacheCar, pinToPinata, fetchBundle } from '../src/lib/ipfs.ts';
-import { loadReleases, saveReleases, INSTANCE_DIR, RELEASES_PATH, type Release } from '../src/lib/config.ts';
+import { loadReleases, saveReleases, cmd, INSTANCE_DIR, RELEASES_PATH, type Release } from '../src/lib/config.ts';
 import { scanAddresses } from '../src/guard/checks.ts';
 
 const args = process.argv.slice(2);
@@ -22,7 +22,7 @@ const opt = (k: string) => { const i = args.indexOf(`--${k}`); return i >= 0 ? a
 const path = args.find((a, i) => !a.startsWith('--') && !(args[i - 1]?.startsWith('--') && !flags.has(args[i - 1])));
 const version = opt('version');
 if (!path || !version) {
-  console.log('usage: npm run add-release -- <site.html | build-dir> --version v1.0.0 [--allow 0x..,0x..] [--commit sha] [--notes text] [--manifest out.json --car out.car] [--no-pin] [--hotfix]');
+  console.log(`usage: ${cmd('add-release', '<site.html | build-dir> --version v1.0.0 [--allow 0x..,0x..] [--commit sha] [--notes text] [--manifest out.json --car out.car] [--no-pin] [--hotfix]')}`);
   process.exit(1);
 }
 const site = resolve(path);

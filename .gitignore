@@ -11,3 +11,4 @@ spikes/state/
 # runtime state
 **/guard-state.json
 *.log
+dist/

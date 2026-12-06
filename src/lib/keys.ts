@@ -6,7 +6,8 @@ import type { Hex } from 'viem';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export function loadDotEnv(path = resolve(import.meta.dirname, '../../.env')) {
+// .env is read from the folder the command runs in (or NAMEVAULT_ENV), never from the package itself.
+export function loadDotEnv(path = resolve(process.cwd(), process.env.NAMEVAULT_ENV?.trim() || '.env')) {
   if (!existsSync(path)) return;
   for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);

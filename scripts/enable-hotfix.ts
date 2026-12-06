@@ -10,12 +10,12 @@
 import { liveChain, txLink, type SendResult } from '../src/lib/chain.ts';
 import { actors } from '../src/lib/keys.ts';
 import { guardBatch, roleBatch, TxAction, CORE_ROLE_HASHES } from '../src/lib/blox.ts';
-import { loadConfig, saveConfig, sel, HOTFIX_FN, INSTANCE_DIR } from '../src/lib/config.ts';
+import { loadConfig, saveConfig, sel, cmd, HOTFIX_FN, INSTANCE_DIR } from '../src/lib/config.ts';
 import type { Hex } from 'viem';
 
 const cfg = loadConfig();
 const A = actors(true);
-if (!cfg.vault || !cfg.resolver || !cfg.done?.roles3) throw new Error('run npm run setup first (vault, resolver and roles must exist)');
+if (!cfg.vault || !cfg.resolver || !cfg.done?.roles3) throw new Error(`run ${cmd('setup')} first (vault, resolver and roles must exist)`);
 if (A.owner.address.toLowerCase() !== cfg.owner.toLowerCase()) throw new Error('OWNER_PRIVATE_KEY does not match the Owner in namevault.config.json');
 if (A.broadcaster.address.toLowerCase() !== cfg.broadcaster.toLowerCase()) throw new Error('BROADCASTER_PRIVATE_KEY does not match the Broadcaster in namevault.config.json');
 const chain = await liveChain();
@@ -49,4 +49,4 @@ await step('hotfixRoles', async () => {
   ], 'hotfix role batch');
   record('hotfix: OWNER may sign, BROADCASTER may submit (neither alone is enough)', r);
 });
-console.log(`\n✅ two-key hotfix enabled. Ship one with: npm run hotfix -- --version <official release>`);
+console.log(`\n✅ two-key hotfix enabled. Ship one with: ${cmd('hotfix', '--version <official release>')}`);

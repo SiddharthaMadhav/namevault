@@ -93,7 +93,7 @@ export async function runVerify(client: PublicClient, cfg: NVConfig): Promise<Ch
   return out;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('verify.ts')) {
+if (/verify\.[jt]s$/.test(process.argv[1] ?? '')) { // run directly (tsx, or the namevault CLI), not when imported
   const { liveChain } = await import('./lib/chain.ts');
   const cfg = loadConfig();
   const chain = await liveChain();

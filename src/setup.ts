@@ -18,7 +18,7 @@ import { liveChain, txLink, addrLink, type SendResult } from './lib/chain.ts';
 import { actors } from './lib/keys.ts';
 import { cloneVault, guardBatch, roleBatch, roleHash, TxAction, GC_SEL, CORE_ROLE_HASHES, ACCOUNT_ABI } from './lib/blox.ts';
 import { ENS, REG, RES, REG_STATUS, COMMON_TEXT_KEYS, registryAbi, resolverAbi, registerName, deployResolver, dnsEncode, encodeContenthash, call, read, readRecords, universalContenthash, fmtRoles, type NameRecords } from './lib/ens.ts';
-import { CONFIG_PATH, INSTANCE_DIR, FN, sel, saveConfig, type NVConfig } from './lib/config.ts';
+import { CONFIG_PATH, INSTANCE_DIR, FN, sel, cmd, saveConfig, type NVConfig } from './lib/config.ts';
 import { getReleases } from './lib/releases.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -70,7 +70,7 @@ await step('preflight', async () => {
     return;
   }
   if (status !== 'REGISTERED') throw new Error(`${name} is ${status}: cannot be registered or adopted`);
-  if (!ADOPT) throw new Error(`${name} is already registered. To put an existing name under NameVault run: npm run setup -- --adopt [--copy-text key1,key2]`);
+  if (!ADOPT) throw new Error(`${name} is already registered. To put an existing name under NameVault run: ${cmd('setup', '--adopt [--copy-text key1,key2]')}`);
   // The Owner must hold the name, with SET_RESOLVER + admin, and be the ONLY account with roles on it.
   const holder = await read<Address>(chain, ENS.ETHRegistry, registryAbi, 'ownerOf', [st.tokenId]);
   if (holder.toLowerCase() !== A.owner.address.toLowerCase()) throw new Error(`${name} is held by ${holder}, not the Owner key ${A.owner.address}`);
@@ -118,7 +118,7 @@ const vault = cfg.vault!;
 // Initial website: an adopted name keeps its current contenthash; a new name starts at the first release.
 const firstRelease = (await getReleases())[0];
 const keepHash = MODE === 'adopt' ? cfg.adopted?.contenthash ?? null : null;
-if (!cfg.done.resolver && !keepHash && !firstRelease) throw new Error(`no release in ${INSTANCE_DIR}/releases.json: run "npm run add-release -- <site> --version v1.0.0" first`);
+if (!cfg.done.resolver && !keepHash && !firstRelease) throw new Error(`no release in ${INSTANCE_DIR}/releases.json: run "${cmd('add-release', '<site> --version v1.0.0')}" first`);
 const v1 = cfg.initialCid ?? (keepHash ? (cfg.adopted?.cid ?? keepHash) : firstRelease.cid);
 const dns = dnsEncode(name);
 // Vault-only setter roles. No admin roles and no ROLE_UPGRADE for anyone: nobody can ever grant
@@ -227,4 +227,4 @@ console.log(`resolver:  ${resolver}  ${addrLink(resolver)}`);
 console.log(`contenthash via Universal Resolver: ${ur.cid} (resolver ${ur.resolver})`);
 console.log(`\nAll setup txs:`);
 for (const t of cfg.txs) console.log(`  ${t.step}\n    ${txLink(t.hash)}`);
-console.log(`\nNext: npm run verify`);
+console.log(`\nNext: ${cmd('verify')}`);

@@ -10,7 +10,7 @@ import { liveChain, txLink, addrLink } from '../src/lib/chain.ts';
 import { actors } from '../src/lib/keys.ts';
 import { requestAndApproveExternal } from '../src/lib/blox.ts';
 import { resolverAbi, call, dnsEncode, encodeContenthash, universalContenthash } from '../src/lib/ens.ts';
-import { loadConfig, sel, HOTFIX_FN, INSTANCE_DIR } from '../src/lib/config.ts';
+import { loadConfig, sel, cmd, HOTFIX_FN, INSTANCE_DIR } from '../src/lib/config.ts';
 import { getReleases } from '../src/lib/releases.ts';
 import { fetchBundle } from '../src/lib/ipfs.ts';
 import { scanBundle } from '../src/guard/checks.ts';
@@ -21,10 +21,10 @@ async function main(): Promise<number> {
   const opt = (k: string) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : undefined; };
   const version = opt('version');
   const send = args.includes('--yes');
-  if (!version) { console.log('usage: npm run hotfix -- --version <official release> [--yes]'); return 1; }
+  if (!version) { console.log(`usage: ${cmd('hotfix', '--version <official release> [--yes]')}`); return 1; }
 
   const cfg = loadConfig();
-  if (!cfg.done?.hotfixRoles) { console.error('❌ the hotfix path is not enabled for this name: run npm run enable-hotfix first'); return 1; }
+  if (!cfg.done?.hotfixRoles) { console.error(`❌ the hotfix path is not enabled for this name: run ${cmd('enable-hotfix')} first`); return 1; }
   const A = actors(true);
   if (A.owner.address.toLowerCase() !== cfg.owner.toLowerCase()) { console.error('❌ OWNER_PRIVATE_KEY does not match the Owner in namevault.config.json'); return 1; }
   if (A.broadcaster.address.toLowerCase() !== cfg.broadcaster.toLowerCase()) { console.error('❌ BROADCASTER_PRIVATE_KEY does not match the Broadcaster in namevault.config.json'); return 1; }

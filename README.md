@@ -112,6 +112,17 @@ instance/
 ```
 
 **1. Install and configure**
+
+From npm (recommended), in an empty folder for your name:
+```bash
+npm install namevault        # or run each command with npx namevault <command>
+npx namevault init           # writes .env (template) + instance/, adds .env to .gitignore
+```
+Every `npm run <cmd>` below is `npx namevault <cmd>` when installed this way (`npx namevault --help` lists them).
+The package contains no keys: it reads `.env` from the folder you run it in (or the file named by `NAMEVAULT_ENV`)
+and keeps all per-name data in `./instance` (or `NAMEVAULT_DIR`).
+
+Or from a clone of this repo:
 ```bash
 npm install
 cp .env.example .env

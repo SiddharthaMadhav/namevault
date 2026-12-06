@@ -24,7 +24,8 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const A = actors(true);
 const chain = await liveChain();
-const name = (process.env.PROTECTED_NAME || 'myprotocol.eth').trim();
+const name = (process.env.PROTECTED_NAME ?? '').trim();
+if (!name) throw new Error('set PROTECTED_NAME in .env to the .eth name to protect');
 const label = name.replace(/\.eth$/, '');
 if (label.includes('.')) throw new Error('PROTECTED_NAME must be a second-level .eth name');
 

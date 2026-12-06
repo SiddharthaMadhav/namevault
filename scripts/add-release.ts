@@ -5,9 +5,10 @@
 //   4. records {version, cid, commit, builtAt, allowedContracts} in the instance's releases.json,
 //      or, with --manifest, writes namevault-manifest.json (+ --car bundle.car) for a GitHub release instead.
 // The running guard proposes the newest release automatically (24h time lock, Owner approves).
+// --hotfix marks it for the two-key path instead (npm run hotfix): official, but never auto-proposed.
 //
 //   npm run add-release -- <site.html | build-dir> --version v1.0.0 [--allow 0xabc..,0xdef..]
-//                          [--commit <sha>] [--notes "..."] [--manifest out.json --car out.car] [--no-pin]
+//                          [--commit <sha>] [--notes "..."] [--manifest out.json --car out.car] [--no-pin] [--hotfix]
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execSync } from 'node:child_process';
@@ -16,12 +17,12 @@ import { loadReleases, saveReleases, INSTANCE_DIR, RELEASES_PATH, type Release }
 import { scanAddresses } from '../src/guard/checks.ts';
 
 const args = process.argv.slice(2);
-const flags = new Set(['--no-pin']);
+const flags = new Set(['--no-pin', '--hotfix']);
 const opt = (k: string) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : undefined; };
 const path = args.find((a, i) => !a.startsWith('--') && !(args[i - 1]?.startsWith('--') && !flags.has(args[i - 1])));
 const version = opt('version');
 if (!path || !version) {
-  console.log('usage: npm run add-release -- <site.html | build-dir> --version v1.0.0 [--allow 0x..,0x..] [--commit sha] [--notes text] [--manifest out.json --car out.car] [--no-pin]');
+  console.log('usage: npm run add-release -- <site.html | build-dir> --version v1.0.0 [--allow 0x..,0x..] [--commit sha] [--notes text] [--manifest out.json --car out.car] [--no-pin] [--hotfix]');
   process.exit(1);
 }
 const site = resolve(path);
@@ -62,7 +63,7 @@ for (const f of bundle.files) {
 if (unknown.length) console.log(`⚠️  addresses not in --allow (the guard will REFUSE this release): ${[...new Set(unknown)].join(', ')}`);
 
 // 4. record
-const release: Release = { version, cid, commit: commit!, builtAt: new Date().toISOString(), allowedContracts: allow, ...(opt('notes') ? { notes: opt('notes') } : {}) };
+const release: Release = { version, cid, commit: commit!, builtAt: new Date().toISOString(), allowedContracts: allow, ...(opt('notes') ? { notes: opt('notes') } : {}), ...(args.includes('--hotfix') ? { hotfix: true } : {}) };
 if (manifestOut) {
   writeFileSync(manifestOut, JSON.stringify(release, null, 2) + '\n');
   const carOut = opt('car');

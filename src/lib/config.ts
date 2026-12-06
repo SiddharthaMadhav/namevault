@@ -23,6 +23,10 @@ export const FN = {
   setResolver: { sig: 'setResolver(uint256,address)', op: 'ENS_SET_RESOLVER' },
 } as const;
 export type FnName = keyof typeof FN;
+// Emergency two-key hotfix: the resolver's multicall, registered ONLY for the one-step meta-tx path
+// (Owner signs SIGN_META_REQUEST_AND_APPROVE, Broadcaster submits EXECUTE_META_REQUEST_AND_APPROVE).
+// No time-lock actions, so it can never sit in the pending list; the guard and releaser get nothing on it.
+export const HOTFIX_FN = { sig: 'multicall(bytes[])', op: 'ENS_HOTFIX' } as const;
 export const fnBySelector = (s: string) => (Object.keys(FN) as FnName[]).find((k) => sel(FN[k].sig) === s.toLowerCase());
 
 export interface SetupTx { step: string; hash: string }
@@ -52,6 +56,10 @@ export function loadConfig(): NVConfig {
 }
 export function saveConfig(c: NVConfig) { ensureInstanceDir(); writeFileSync(CONFIG_PATH, JSON.stringify(c, null, 2) + '\n'); }
 
-export interface Release { version: string; cid: string; commit: string; builtAt: string; allowedContracts: string[]; notes?: string }
+export interface Release {
+  version: string; cid: string; commit: string; builtAt: string; allowedContracts: string[]; notes?: string;
+  /** Shipped through the two-key hotfix path (npm run hotfix), so the guard never auto-proposes it. */
+  hotfix?: boolean;
+}
 export const loadReleases = (): Release[] => (existsSync(RELEASES_PATH) ? JSON.parse(readFileSync(RELEASES_PATH, 'utf8')) : []);
 export function saveReleases(r: Release[]) { ensureInstanceDir(); writeFileSync(RELEASES_PATH, JSON.stringify(r, null, 2) + '\n'); }

@@ -19,6 +19,10 @@ inputs:
     description: Pinata JWT (pass a repository secret). Without it the release is not pinned.
     required: false
     default: ''
+  hotfix:
+    description: "true = mark as a hotfix release: official, but shipped with the two-key `npm run hotfix`, never auto-proposed"
+    required: false
+    default: 'false'
   tag:
     description: Release tag (defaults to the triggering release)
     required: false
@@ -48,7 +52,7 @@ runs:
         test -n "$TAG" || { echo "no release tag"; exit 1; }
         node "$NV/node_modules/tsx/dist/cli.mjs" "$NV/scripts/add-release.ts" "${{ inputs.site-dir }}" \
           --version "$TAG" --allow "${{ inputs.allowed-contracts }}" --commit "${GITHUB_SHA::7}" \
-          --manifest namevault-manifest.json --car namevault-bundle.car
+          --manifest namevault-manifest.json --car namevault-bundle.car           $([ "${{ inputs.hotfix }}" = "true" ] && echo --hotfix)
     - name: Attach to the release
       shell: bash
       env:

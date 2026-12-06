@@ -18,6 +18,7 @@ A protocol's ENS name holds records the world trusts: `contenthash` (where the w
    - **C3:** the bundle is fetched and verified against its CID, then scanned for `0x…` addresses. Any address not in the release's `allowedContracts` fails the check.
    - **C4:** text and address changes are only allowed from the guard itself.
    - **C5:** prompt-injection markers are flagged (report-only).
+   - **C6:** no rollback: a request for an older release than the one live now is cancelled (e.g. a stale request left pending after a hotfix).
 
    Any failure → the guard **cancels the request on-chain**. A new official release that passes the checks → the guard **proposes** it.
 4. **AI report.** For each request, an LLM (OpenAI; set `OPENAI_MODEL`) gets only a **structured facts JSON** and writes a short report for the Owner. **Code decides, the LLM explains.** All bundle text is treated as untrusted data, and the model output never triggers anything.
@@ -33,7 +34,7 @@ leaked key ──▶ executeWithTimeLock(evil CID) ──▶ guard: C2 ❌ C3 �
 | Actor | Key | Can | Cannot |
 |---|---|---|---|
 | **Owner** | human, cold wallet | approve after the 24h lock; cancel; config via signed batches; holds the name token | change the resolver except through a time-locked vault request |
-| **Broadcaster** | different human key | submit Owner-signed config meta-txs | anything alone |
+| **Broadcaster** | different human key | submit Owner-signed config meta-txs and (if enabled) Owner-signed hotfixes | anything alone |
 | **Recovery** | offline | Bloxchain recovery | (unused in Part 1) |
 | **GUARD_AGENT** | guard service | **request + cancel** `setContenthash` / `setText` / `setAddress`; **cancel only** `setResolver` | **approve anything**, config, roles |
 | **RELEASER** | CI / devs (the "leaked" key) | **request** `setContenthash` | approve, cancel |
@@ -43,6 +44,19 @@ leaked key ──▶ executeWithTimeLock(evil CID) ──▶ guard: C2 ❌ C3 �
 | `setContenthash` (resolver) | request + cancel | request | approve + cancel |
 | `setText`, `setAddress` (resolver) | request + cancel | — | approve + cancel |
 | `setResolver` (ENSv2 registry) | cancel only | — | request + approve + cancel |
+| `multicall` hotfix (resolver, opt-in) | — | — | **sign only**; the Broadcaster **submits only** |
+
+### Emergency two-key hotfix (opt-in)
+
+Every normal change waits 24h. For an urgent fix, `npm run enable-hotfix` (once per name) registers the resolver's `multicall(bytes[])` on the vault for the one-step meta-tx path **only**, with no time-lock actions. The Owner may only **sign** it, the Broadcaster may only **submit** it, and the guard and releaser get nothing.
+
+```bash
+npm run add-release -- ./dist --version v1.0.1 --hotfix --allow 0x...   # official, but never auto-proposed
+npm run hotfix -- --version v1.0.1          # runs C2 + C3 first, dry run only
+npm run hotfix -- --version v1.0.1 --yes    # Owner signs, Broadcaster submits: live immediately
+```
+
+Trade-off: anyone holding **both** the Owner and the Broadcaster key can change the site without the 24h notice. The guard can't block a hotfix (it executes in one transaction). It logs the change, and cancels any older request still pending (C6). `verify` proves neither key can do it alone.
 
 ## Live proof on Sepolia (2026-12-06)
 
@@ -63,7 +77,7 @@ These on-chain results are the checks. Every line was produced by the scripts in
 | Role batch 2 (guard grants: no approve) | [0xf63f…e404](https://sepolia.etherscan.io/tx/0xf63fffc763bf3681cc450544d020b6295343b21e838325f11041b7cc1856e404) |
 | Role batch 3 (releaser + owner grants) | [0x89a0…59e2](https://sepolia.etherscan.io/tx/0x89a0b6ca84563b0ee4459c9e0267d7b7caf7a4f4fffcfcae426c610fb19f59e2) |
 
-`npm run verify` reports ✅ for all 22 invariants.
+`npm run verify` reports ✅ for all 24 invariants (26 with the hotfix enabled).
 
 **Demo results:**
 
@@ -79,6 +93,9 @@ These on-chain results are the checks. Every line was produced by the scripts in
 | ✅ | Guard EOA writes `resolver.setContenthash` directly → reverts `EACUnauthorizedAccountRoles` | [0x0357…3b23](https://sepolia.etherscan.io/tx/0x03572361986de7f0687a3e8901f18f47231f4173039b4e07b96de2d24f3b7233) |
 | ✅ | Site unchanged throughout: still v1 via the Universal Resolver | — |
 | ✅ | **Existing name adopted**: `nvadopt28691.eth` was registered the normal way with its own resolver and records, then `npm run setup -- --adopt` moved it under a new vault with records unchanged. `verify` 23/23. The Owner can no longer point it back at the old resolver or re-grant itself the role | [switch 0x7983…a830](https://sepolia.etherscan.io/tx/0x79d8836ac2cb7fc2b43a0e24925b795650ca45209e451f82ab33bfaca5e3a830) |
+| ✅ | **Two-key hotfix** on `nvadopt28691.eth`: `enable-hotfix` ([register](https://sepolia.etherscan.io/tx/0x6983fcc5a4e25c0a5fe1589eb500e8f2bfcc30d9058407a86f742786ee37e77d), [roles](https://sepolia.etherscan.io/tx/0x608dd660e33b9294f32fc4976c25139686e99f1727d874c29955610691a769c0)), then v3.0.1 shipped in one transaction, no 24h wait. `verify` 26/26 | [hotfix 0xaf76…4f03](https://sepolia.etherscan.io/tx/0xaf766e7f82796b5155d12bf3623571e25da6b41b025fbe911c4b93585aa64f03) |
+| ✅ | Hotfix with one key fails: Owner alone → `NoPermission` ([tx](https://sepolia.etherscan.io/tx/0x8592736d8475bb0db45e946039b30be962e64286439a4d13cde5bf62c0e3e77a)); Broadcaster alone → `SignerNotAuthorized` ([tx](https://sepolia.etherscan.io/tx/0x1279d20dfbbaa690bfc568e6f1abe71e72c6e988cede6fead8a72a10580ba30b)); guard signing → `SignerNotAuthorized` ([tx](https://sepolia.etherscan.io/tx/0x07d2796fdae6650b867d79121cfe45e5c06cbee6849c8682e00b5e37d6b5688c)); guard via time lock → `NoPermission` | [tx](https://sepolia.etherscan.io/tx/0x119dda2edeb78115149854a5d3714aaa68ddbfcb8db18d9e07442b3a91a3d3d2) |
+| ✅ | **C6 rollback**: after the hotfix, the Releaser requested the older (still official) v3.0.0. The guard cancelled it: "would roll the site back from the live v3.0.1 to the older v3.0.0" | [cancel 0xbbab…8d69](https://sepolia.etherscan.io/tx/0xbbab816eab828f9085400b37f98f66db97862327ff1a328da0a1641e4e278d69) |
 | ✅ | **GitHub release → on-chain proposal**: publishing release `v3.0.0` in [namevault-demo-site](https://github.com/SiddharthaMadhav/namevault-demo-site/releases/tag/v3.0.0) ran the NameVault Action, which attached the manifest and CAR (its CID is identical to a local build). The guard downloaded the CAR from the release, verified it against the CID, scanned all 3 files, proposed it (request #10, 24h time lock) and rated it ALLOW | [propose 0xd3dc…7054](https://sepolia.etherscan.io/tx/0xd3dc4f2c8e16035f5d7bbc57120c34401580298a9f76b010ebdcf3c3ed547054) |
 | ⏳ | Owner approves v2 after the lock ends (2026-12-06 21:02 UTC): `npm run demo:approve` | — |
 
@@ -174,7 +191,7 @@ The dashboard shows each pending request with a countdown, the requester role, t
 src/lib/          chain (live Sepolia, decoded reverts), Bloxchain + ENSv2 helpers, config (instance paths), content-addressed IPFS
 src/setup.ts      live setup CLI            src/verify.ts   invariant checks
 src/guard/        watcher (decode), checks (verdict), report (LLM), index (loop, actions, HTTP API)
-scripts/          add-release, balances
+scripts/          add-release, enable-hotfix, hotfix, balances
 dashboard/        single-page dashboard served by the guard
 demo/             demo sites (v1, v2, evil, multi-file v3 / evil-v3), demo scripts, demo/instance (live myprotocol.eth),
                   demo/instance-adopt (live adopted nvadopt28691.eth)
@@ -189,11 +206,12 @@ spikes/           S0–S3 research scripts + RESULTS.md (what the design is base
 - **Address scan limits.** The scan finds plain `0x…` addresses in text files. A determined attacker can obfuscate an address in minified JS. C2 (the CID must be an official release) is the strong check.
 - **GitHub trust.** Anyone who can publish releases on the site repo can create an "official" release (narrow it with `GITHUB_RELEASE_AUTHORS`). It still only proposes: 24h public time lock, the bundle scan applies, and only the Owner approves. If GitHub is unreachable the guard keeps the last good release list; if it has never loaded one, it makes no decisions until it can.
 - **Adopting** copies contenthash, common text keys and the ETH address. Other records must be re-added afterwards through a time-locked `setText`/`setAddress` request.
+- **Hotfix bypasses the time lock by design**: Owner + Broadcaster together can change the site instantly. Keep the two keys on different devices and people. In this repo's CLI both keys sign in one process for the demo; a real setup would have the Owner sign on one machine and the Broadcaster submit from another.
 - The automated test suites were skipped for time. The live on-chain results above are the checks.
 
 ## Roadmap
 
 - **NameHolder.** ENSv2 name tokens can't be held by a Bloxchain account (the receiver hook reverts `NotSupported()`, see `spikes/RESULTS.md`). The plan is a ~50-line immutable receiver contract with no owner, no admin and no upgrade path. It accepts ERC-1155 only from the registry and exposes only `setResolver` and `transferName`, callable only by the vault (time-locked; guard cancel-only). This closes the "leaked Owner key transfers the token" gap, and `verify` will pin its code hash.
-- **Emergency path.** A two-key hotfix: the guard verifies a CI-tagged hotfix, the Owner signs and the Broadcaster submits `requestAndApproveExecution`, with no time lock. Plus a **Safe Mode** contract that can only set a pre-registered maintenance-page CID instantly, and an incident mode that auto-cancels everything and removes leaked keys from roles.
+- **Emergency path, rest of it.** The two-key hotfix is built (above). Still planned: a **Safe Mode** contract that can only set a pre-registered maintenance-page CID instantly, and an incident mode that auto-cancels everything and removes leaked keys from roles.
 - **Protected badge.** A public page showing for any ENS name whether its records are vault-only, time-locked and guarded, based on the same checks as `verify`.
 - Renewal relay, Telegram/Discord alerts, continuous permission audits.

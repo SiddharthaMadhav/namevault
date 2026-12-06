@@ -66,7 +66,7 @@ export async function scanBundle(cid: string, allowed: string[], fetchBundle: Bu
   return { bundle: { fetched: true, source: b.source, bytes: b.bytes, files: b.files.length, textFiles }, found, unknown: found.filter((a) => !allow.has(a)), byFile, injection: scanInjectionFiles(b.files) };
 }
 
-export async function verdict(rec: DecodedRecord, cfg: NVConfig, releases: Release[], fetchBundle: BundleFetcher): Promise<Verdict> {
+export async function verdict(rec: DecodedRecord, cfg: NVConfig, releases: Release[], fetchBundle: BundleFetcher, liveCid?: string | null): Promise<Verdict> {
   const checks: CheckResult[] = [];
   const facts: Verdict['facts'] = {};
   const c = (id: string, pass: boolean, detail: string, reportOnly = false) => checks.push({ id, pass, detail, reportOnly });
@@ -90,6 +90,13 @@ export async function verdict(rec: DecodedRecord, cfg: NVConfig, releases: Relea
       const o = rel as OfficialRelease | undefined;
       facts.release = o ? { version: o.version, commit: o.commit, source: o.source, url: o.url } : null;
       c('C2 official release', !!rel, rel ? `CID matches official release ${rel.version} (commit ${rel.commit}${(rel as OfficialRelease).source === 'github' ? ', GitHub' : ''})` : `CID ${rec.newCid ?? '?'} is not in any official release manifest`);
+      // C6: no rollback. Releases are ordered oldest → newest; a request for an older release than the one
+      // live now (e.g. a stale request left pending after a two-key hotfix) would downgrade the site.
+      const liveIdx = liveCid ? releases.findIndex((r) => r.cid === liveCid) : -1;
+      const relIdx = rel ? releases.indexOf(rel) : -1;
+      if (rel && liveIdx >= 0) c('C6 no rollback', relIdx >= liveIdx, relIdx >= liveIdx
+        ? `${rel.version} is not older than the live release ${releases[liveIdx].version}`
+        : `would roll the site back from the live ${releases[liveIdx].version} to the older ${rel.version}`);
       // C3: bundle scan (always run, so the report has facts even when C2 already failed)
       const allowed = rel?.allowedContracts ?? [...new Set(releases.flatMap((r) => r.allowedContracts))];
       facts.allowedContracts = allowed;

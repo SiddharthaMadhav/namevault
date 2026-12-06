@@ -12,6 +12,7 @@ Scope was cut for the deadline. **Part 1 is live on Sepolia using S1 option (c),
 - The dedicated resolver gives the vault only `SET_CONTENTHASH|SET_TEXT|SET_ADDRESS`. No admin roles and no `ROLE_UPGRADE` for anyone.
 - Releases come from `releases.json` (`npm run add-release`) and/or GitHub releases carrying `namevault-manifest.json` + `namevault-bundle.car` (`.github/actions/namevault-release`). Live end to end: github.com/SiddharthaMadhav/namevault-demo-site release v3.0.0 → guard proposed it as request #10. Sites can be multi-file: pinned to Pinata, verified as CARs, every file scanned.
 - `npm run setup -- --adopt` takes over an already-registered name (records copied, atomic resolver switch). Live: `nvadopt28691.eth` (demo/instance-adopt).
+- Opt-in two-key hotfix (`npm run enable-hotfix`, `npm run hotfix`): resolver `multicall(bytes[])` registered for request-and-approve meta-tx only; Owner sign-only, Broadcaster submit-only. Live on `nvadopt28691.eth`. Guard check C6 cancels rollbacks; hotfix releases are never auto-proposed.
 - Unit-test suites are skipped. The live demo scripts in `demo/` are the checks: each prints ✅/❌ with an Etherscan link.
 - AI reports use OpenAI (`OPENAI_API_KEY` / `OPENAI_MODEL`), with a template fallback.
 - Layout is a single package (`src/`, `dashboard/`, `demo/`), not pnpm workspaces. Per-name data (config, releases, IPFS store, guard state) lives in an instance folder: `./instance` by default, set with `NAMEVAULT_DIR`. The live demo is `demo/instance`. Releases are added with `npm run add-release`. See README.md.

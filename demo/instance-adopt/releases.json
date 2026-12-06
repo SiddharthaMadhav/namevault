@@ -1,0 +1,25 @@
+[
+  {
+    "version": "v3.0.0",
+    "cid": "bafybeiaj33q5kklo3pnspsxvknrcff7mau6ga7ut7rh3xynl22cv4ys5vi",
+    "commit": "dc46583",
+    "builtAt": "2026-12-06T06:09:33.208Z",
+    "allowedContracts": [
+      "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
+      "0x1F98431c8aD98523631AE4a59f267346ea31F984"
+    ],
+    "notes": "multi-file build"
+  },
+  {
+    "version": "v3.0.1",
+    "cid": "bafybeifvd4f7ilirc36iwmk7d5dqegzhqxv3si5hy7mzxkhvqxlr6evgc4",
+    "commit": "dc46583",
+    "builtAt": "2026-12-06T06:09:40.383Z",
+    "allowedContracts": [
+      "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
+      "0x1F98431c8aD98523631AE4a59f267346ea31F984"
+    ],
+    "notes": "hotfix: Connect wallet button",
+    "hotfix": true
+  }
+]

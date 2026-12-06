@@ -4,7 +4,7 @@ import { keccak256, toBytes, type Address, type Hex, type PublicClient } from 'v
 import { CORE_ROLE_HASHES, TxAction } from '@bloxchain/sdk';
 import { ENS, REG, RES, registryAbi, resolverAbi, factoryAbi, universalContenthash } from './lib/ens.ts';
 import { ACCOUNT_ABI, roleHash } from './lib/blox.ts';
-import { FN, sel, loadConfig, type NVConfig } from './lib/config.ts';
+import { FN, HOTFIX_FN, sel, loadConfig, type NVConfig } from './lib/config.ts';
 import { addrLink } from './lib/chain.ts';
 
 export interface Check { ok: boolean; label: string; detail?: string }
@@ -75,6 +75,18 @@ export async function runVerify(client: PublicClient, cfg: NVConfig): Promise<Ch
   add(!(await rd(vault, ACCOUNT_ABI, 'hasRole', [CORE_ROLE_HASHES.OWNER_ROLE, cfg.guard], cfg.owner)), 'guard is not OWNER');
   const distinct = new Set([cfg.owner, cfg.broadcaster, cfg.recovery, cfg.guard].map((x) => x.toLowerCase())).size === 4;
   add(distinct, 'Owner, Broadcaster, Recovery and Guard are four different addresses');
+
+  // Two-key hotfix (opt-in, npm run enable-hotfix): neither the Owner nor the Broadcaster can use it alone,
+  // and nobody else can use it at all. (GUARD/RELEASER "no APPROVE" checks above already cover its actions.)
+  const hs = sel(HOTFIX_FN.sig);
+  const permOn = (ps: any[]) => ps.find((p) => p.functionSelector.toLowerCase() === hs);
+  if (cfg.done?.hotfixRoles) {
+    const o = permOn(await perms(CORE_ROLE_HASHES.OWNER_ROLE as Hex)), b = permOn(await perms(CORE_ROLE_HASHES.BROADCASTER_ROLE as Hex));
+    const only = (p: any, a: TxAction) => !!p && BigInt(p.grantedActionsBitmap) === 1n << BigInt(a);
+    add(only(o, TxAction.SIGN_META_REQUEST_AND_APPROVE), 'hotfix: Owner may only SIGN it (cannot submit)');
+    add(only(b, TxAction.EXECUTE_META_REQUEST_AND_APPROVE), 'hotfix: Broadcaster may only SUBMIT it (cannot sign)');
+    add(!permOn(guardPerms) && !permOn(relPerms), 'hotfix: Guard and Releaser have no permission on it');
+  } else add(!permOn(guardPerms) && !permOn(relPerms), 'hotfix path not enabled; Guard and Releaser have no permission on multicall');
 
   const ur = await universalContenthash({ client } as any, cfg.name);
   add(!!ur.cid, 'Universal Resolver resolves the contenthash', ur.cid ?? undefined);

@@ -121,3 +121,27 @@ export const encodeApprove = (txId: bigint) => encodeFunctionData({ abi: ACCOUNT
 export const encodeCancel = (txId: bigint) => encodeFunctionData({ abi: ACCOUNT_ABI, functionName: 'cancelTimeLockExecution', args: [txId] });
 export const decodeTxIdReturn = (data: Hex, fn: 'executeWithTimeLock' | 'approveTimeLockExecution' | 'cancelTimeLockExecution') =>
   decodeFunctionResult({ abi: ACCOUNT_ABI, functionName: fn, data }) as bigint;
+
+/**
+ * Two-key hotfix: the Owner signs a request-and-approve meta-tx for an EXTERNAL call (target + selector),
+ * the Broadcaster submits it via requestAndApproveExecution. Executes immediately (no time lock).
+ * Needs: the selector registered with SIGN_META_REQUEST_AND_APPROVE + EXECUTE_META_REQUEST_AND_APPROVE and the
+ * target whitelisted; OWNER granted SIGN_*, BROADCASTER granted EXECUTE_* on the selector (handler grants for
+ * requestAndApproveExecution are built into BasicAccount). Asserts the inner call COMPLETED.
+ */
+export async function requestAndApproveExternal(chain: Chain, vault: Address, owner: PrivateKeyAccount, broadcaster: PrivateKeyAccount,
+  call: { target: Address; selector: Hex; params: Hex; operation: string; gasLimit: bigint }, label: string, opts: { broadcastRevert?: boolean } = {}) {
+  const gc = new GuardController(chain.client as any, undefined, vault, sepolia);
+  const signer = new MetaTransactionSigner(chain.client as any, undefined, vault, sepolia);
+  const metaTxParams = await gc.createMetaTxParams(vault, GC_SEL.REQUEST_AND_APPROVE_EXECUTION_SELECTOR as Hex,
+    TxAction.SIGN_META_REQUEST_AND_APPROVE, 3600n as any, 0n, owner.address);
+  const unsigned = await signer.createUnsignedMetaTransactionForNew({
+    requester: owner.address, target: call.target, value: 0n, gasLimit: call.gasLimit,
+    operationType: opType(call.operation), executionSelector: call.selector, executionParams: call.params,
+  } as any, metaTxParams);
+  // The signed meta-tx stays in memory and is never logged (CLAUDE.md §2.6).
+  const signed = await signer.signMetaTransaction(unsigned, owner.address, (owner as any).__pk);
+  const data = encodeFunctionData({ abi: ACCOUNT_ABI, functionName: 'requestAndApproveExecution', args: [signed] });
+  const r = await chain.send(label, broadcaster, vault, data, { gas: 3_000_000n, ...opts });
+  return assertInner(chain, vault, owner.address, r);
+}

@@ -20,7 +20,7 @@ import { buildFacts, writeReport } from './report.ts';
 import { runVerify, type Check } from '../verify.ts';
 
 interface Action { kind: 'cancel' | 'none'; ok?: boolean; hash?: string; error?: string; at: string }
-interface RecordState { rec: DecodedRecord; firstSeen: string; verdict?: Verdict; action?: Action; report?: { markdown: string; source: string; at: string } }
+interface RecordState { rec: DecodedRecord; firstSeen: string; verdict?: Verdict; verdictLiveCid?: string | null; action?: Action; report?: { markdown: string; source: string; at: string } }
 interface GuardState { records: Record<string, RecordState>; proposed: Record<string, { txId?: string; hash?: string; at: string; version: string }>; log: { t: string; msg: string }[] }
 
 const TL_GAS = 15_000_000n;
@@ -75,6 +75,7 @@ async function proposeLatestRelease(pending: DecodedRecord[]) {
   const releases = await getReleases();
   const latest = releases[releases.length - 1];
   if (!latest || latest.cid === currentCid || state.proposed[latest.cid]) return;
+  if (latest.hotfix) return; // hotfix releases ship through the two-key path (npm run hotfix), not the time lock
   if (pending.some((p) => p.newCid === latest.cid)) return; // someone already requested it
   const s = await scanBundle(latest.cid, latest.allowedContracts, fetchBundle);
   if (!s.bundle.fetched || s.unknown.length) {
@@ -99,10 +100,16 @@ async function tick() {
   if (running) return;
   running = true;
   try {
+    const prevCid = currentCid;
     currentCid = (await universalContenthash(chain, cfg.name)).cid;
     const pending = await readPending(chain.client, cfg);
     const releases = await getReleases();
     lastReleases = releases;
+    if (prevCid && currentCid !== prevCid) {
+      // Approved time-locked request, or a two-key hotfix (which never shows up as pending).
+      const rel = releases.find((r) => r.cid === currentCid);
+      log(`${rel ? '🌐' : '🚨'} live site changed: ${prevCid} → ${currentCid} (${rel ? `official release ${rel.version}${rel.hotfix ? ', hotfix' : ''}` : 'NOT an official release'})`);
+    }
     for (const rec of pending) {
       let rs = state.records[rec.txId];
       if (!rs) {
@@ -110,11 +117,16 @@ async function tick() {
         log(`👀 new pending tx ${rec.txId}: ${rec.fn} by ${rec.requesterRole} ${rec.newCid ? `→ ${rec.newCid}` : JSON.stringify(rec.args)}`);
       }
       rs.rec = rec;
-      if (!rs.verdict) {
-        rs.verdict = await verdict(rec, cfg, releases, fetchBundle);
-        log(`⚖️  verdict tx ${rec.txId}: ${rs.verdict.decision}${rs.verdict.reasons.length ? ' — ' + rs.verdict.reasons.join(' | ') : ''}`);
+      // Re-judge when the live site changed since the verdict (C6 rollback depends on what's live).
+      if (!rs.verdict || (rs.verdict.decision === 'ALLOW' && rs.verdictLiveCid !== undefined && rs.verdictLiveCid !== currentCid)) {
+        const before = rs.verdict?.decision;
+        rs.verdict = await verdict(rec, cfg, releases, fetchBundle, currentCid);
+        rs.verdictLiveCid = currentCid;
+        log(`⚖️  verdict tx ${rec.txId}: ${rs.verdict.decision}${before ? ` (re-checked: live site changed)` : ''}${rs.verdict.reasons.length ? ' — ' + rs.verdict.reasons.join(' | ') : ''}`);
+        if (before && before !== rs.verdict.decision) rs.report = undefined;
         save();
       }
+      if (rs.verdictLiveCid === undefined) { rs.verdictLiveCid = currentCid; save(); }
       if (rs.verdict.decision === 'CANCEL' && !rs.action?.ok) await cancel(rs); // decided by code only
       if (!rs.report) await report(rs);
     }

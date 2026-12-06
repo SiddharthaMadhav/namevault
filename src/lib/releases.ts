@@ -69,7 +69,7 @@ export async function githubReleases(): Promise<{ releases: OfficialRelease[]; e
         if (!allowed.every((a: string) => ADDR.test(a))) throw new Error('allowedContracts has a non-address');
         const car = (r.assets ?? []).find((a: any) => a.name === CAR_ASSET);
         out.push({ version: j.version, cid, commit: String(j.commit ?? ''), builtAt: String(j.builtAt ?? r.published_at), allowedContracts: allowed,
-          notes: typeof j.notes === 'string' ? j.notes.slice(0, 500) : undefined, source: 'github', url: r.html_url, author: login, carUrl: car?.url });
+          notes: typeof j.notes === 'string' ? j.notes.slice(0, 500) : undefined, ...(j.hotfix === true ? { hotfix: true } : {}), source: 'github', url: r.html_url, author: login, carUrl: car?.url });
       } catch (e: any) { errors.push(`${r.tag_name}: ${e.message}`); }
     }
     // GitHub lists newest first; we want oldest → newest so "latest" is last.

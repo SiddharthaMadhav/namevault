@@ -21,7 +21,9 @@
     "guardBatchB": true,
     "roles1": true,
     "roles2": true,
-    "roles3": true
+    "roles3": true,
+    "hotfixGuard": true,
+    "hotfixRoles": true
   },
   "txs": [
     {
@@ -63,6 +65,14 @@
     {
       "step": "role batch 3: RELEASER (request contenthash) + OWNER (approve/cancel all)",
       "hash": "0x41e6ce8b708dd77c21004de14f9555534fbf1a4f728f66f871d8543975330af5"
+    },
+    {
+      "step": "hotfix: register resolver multicall for the one-step path only, whitelist the resolver",
+      "hash": "0x6983fcc5a4e25c0a5fe1589eb500e8f2bfcc30d9058407a86f742786ee37e77d"
+    },
+    {
+      "step": "hotfix: OWNER may sign, BROADCASTER may submit (neither alone is enough)",
+      "hash": "0x608dd660e33b9294f32fc4976c25139686e99f1727d874c29955610691a769c0"
     }
   ],
   "mode": "adopt",

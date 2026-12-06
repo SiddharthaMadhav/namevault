@@ -15,7 +15,10 @@
     "demo:guard-approve": "tsx demo/guard-approve.ts",
     "demo:approve": "tsx demo/owner-approve.ts",
     "balances": "tsx scripts/balances.ts",
-    "demo:build-sites": "tsx demo/build-sites.ts"
+    "demo:build-sites": "tsx demo/build-sites.ts",
+    "enable-hotfix": "tsx scripts/enable-hotfix.ts",
+    "hotfix": "tsx scripts/hotfix.ts",
+    "typecheck": "tsc -p ."
   },
   "dependencies": {
     "@bloxchain/sdk": "2.0.2",
@@ -27,5 +30,9 @@
     "multiformats": "^14.0.8",
     "tsx": "^4.23.15",
     "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
   }
 }

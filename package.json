@@ -1,6 +1,6 @@
 {
   "name": "namevault",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An AI guard for your ENS name: time-locked, vault-only record changes on Sepolia. It proposes, it cancels, it explains. It can never say yes.",
   "license": "MIT",
   "keywords": [

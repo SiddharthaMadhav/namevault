@@ -10,7 +10,8 @@
 Scope was cut for the deadline. **Part 1 is live on Sepolia using S1 option (c), not NameHolder**:
 - The Owner EOA holds the name token. The vault holds the only `ROLE_SET_RESOLVER`, and the Owner revoked its own `SET_RESOLVER` and its admin.
 - The dedicated resolver gives the vault only `SET_CONTENTHASH|SET_TEXT|SET_ADDRESS`. No admin roles and no `ROLE_UPGRADE` for anyone.
-- Releases come from a local `releases.json`, not the GitHub Action. Bundles come from a content-addressed local store when no pinning service is set.
+- Releases come from `releases.json` (`npm run add-release`) and/or GitHub releases carrying `namevault-manifest.json` + `namevault-bundle.car` (`.github/actions/namevault-release`). Sites can be multi-file: pinned to Pinata, verified as CARs, every file scanned.
+- `npm run setup -- --adopt` takes over an already-registered name (records copied, atomic resolver switch). Live: `nvadopt28691.eth` (demo/instance-adopt).
 - Unit-test suites are skipped. The live demo scripts in `demo/` are the checks: each prints ✅/❌ with an Etherscan link.
 - AI reports use OpenAI (`OPENAI_API_KEY` / `OPENAI_MODEL`), with a template fallback.
 - Layout is a single package (`src/`, `dashboard/`, `demo/`), not pnpm workspaces. Per-name data (config, releases, IPFS store, guard state) lives in an instance folder: `./instance` by default, set with `NAMEVAULT_DIR`. The live demo is `demo/instance`. Releases are added with `npm run add-release`. See README.md.

@@ -78,6 +78,7 @@ These on-chain results are the checks. Every line was produced by the scripts in
 | ✅ | Owner approve before the 24h lock → reverts `BeforeReleaseTime` | [0x19dc…c52a](https://sepolia.etherscan.io/tx/0x19dcf94d8d800c4c02e9892798d748f7298a38be47a4e27014169f61434fc52a) |
 | ✅ | Guard EOA writes `resolver.setContenthash` directly → reverts `EACUnauthorizedAccountRoles` | [0x0357…3b23](https://sepolia.etherscan.io/tx/0x03572361986de7f0687a3e8901f18f47231f4173039b4e07b96de2d24f3b7233) |
 | ✅ | Site unchanged throughout: still v1 via the Universal Resolver | — |
+| ✅ | **Existing name adopted**: `nvadopt28691.eth` was registered the normal way with its own resolver and records, then `npm run setup -- --adopt` moved it under a new vault with records unchanged. `verify` 23/23. The Owner can no longer point it back at the old resolver or re-grant itself the role | [switch 0x7983…a830](https://sepolia.etherscan.io/tx/0x79d8836ac2cb7fc2b43a0e24925b795650ca45209e451f82ab33bfaca5e3a830) |
 | ⏳ | Owner approves v2 after the lock ends (2026-12-06 21:02 UTC): `npm run demo:approve` | — |
 
 ## Use NameVault for your own ENS name
@@ -88,7 +89,7 @@ NameVault is self-hosted: you run it with your own keys. Everything that belongs
 instance/
 ├─ namevault.config.json   # your vault, resolver, roles, every setup tx (written by setup)
 ├─ releases.json           # your official releases: {version, cid, commit, allowedContracts}
-├─ ipfs/                   # content-addressed copies of your release bundles
+├─ ipfs/                   # verified CAR copies of your release bundles (<cid>.car)
 └─ guard-state.json        # guard memory: seen requests, verdicts, reports (gitignored)
 ```
 
@@ -98,32 +99,58 @@ npm install
 cp .env.example .env
 ```
 In `.env`, set:
-- `PROTECTED_NAME`: your ENS name, e.g. `theirprotocol.eth`. It must be unregistered on Sepolia ENSv2, because setup registers it.
+- `PROTECTED_NAME`: your ENS name, e.g. `theirprotocol.eth`. It can be **new** (setup registers it) or one you **already own** (see step 4).
 - `SEPOLIA_RPC_URL`.
 - Four **different** throwaway keys (Owner, Broadcaster, Guard, Releaser) and a Recovery address.
+- Recommended: `PINATA_JWT`, so releases are pinned and public gateways serve your site.
 - Optional: `OPENAI_API_KEY` / `OPENAI_MODEL` for AI reports (a template report is used without them).
+- Optional: `GITHUB_REPO` (+ `GITHUB_TOKEN`, `GITHUB_RELEASE_AUTHORS`) to take official releases from GitHub (see below).
 - Leave `NAMEVAULT_DIR` empty to use `./instance`.
 
 **2. Fund the keys:** `npm run balances`. Only the Owner and Broadcaster need Sepolia ETH; setup tops up the Guard and Releaser from the Owner.
 
-**3. Add your site as the first official release.** It becomes the initial website.
+**3. Add your site as the first official release.** For a new name it becomes the initial website. An adopted name keeps its current site.
 ```bash
-npm run add-release -- ./path/to/site --version v1.0.0 --allow 0xYourContract1,0xYourContract2
+npm run add-release -- ./dist --version v1.0.0 --allow 0xYourContract1,0xYourContract2
 ```
-`--allow` lists every contract address your site may contain. `add-release` prints the addresses it finds and warns about any you didn't allow: the guard refuses releases with unknown addresses.
+`./dist` can be a whole build folder (HTML, JS, CSS, images) or a single HTML file. `add-release`:
+- builds the IPFS DAG locally and pins it to Pinata, **refusing if Pinata's CID differs from the local build**;
+- caches a verified copy;
+- scans **every file** for `0x…` addresses.
 
-**4. Create the vault, resolver, name and roles, then check the result**
+`--allow` lists every contract address your site may contain. Any other address is flagged, and the guard refuses releases containing one.
+
+**4. Create the vault, resolver and roles, and register or adopt the name. Then check the result.**
 ```bash
-npm run setup     # live Sepolia; resumable; prints every tx hash
-npm run verify    # ✅/❌ per security invariant
+npm run setup                 # NEW name: registers it, pointed at the vault-only resolver
+npm run setup -- --adopt      # EXISTING name you hold with the Owner key
+npm run verify                # ✅/❌ per security invariant
 ```
+Setup runs on live Sepolia, is resumable, and prints every tx hash.
+
+`--adopt` refuses unless the Owner key holds the name with `SET_RESOLVER` + admin and is the **only** account with roles on it. It then:
+1. copies the current records into the new resolver: contenthash, common text keys (`--copy-text k1,k2` adds more) and the ETH address;
+2. switches the name over in one transaction, and checks through the Universal Resolver that nothing users see changed;
+3. hands `SET_RESOLVER` to the vault for good.
+
+Other coin types, ABI and pubkey records are not copied. **This is one-way**: afterwards only the vault (time-locked, Owner-approved) can change the resolver.
 
 **5. Run the guard** (on a server, 24/7). The dashboard is at http://localhost:8787, where the Owner connects a wallet to approve or cancel.
 ```bash
 npm run guard
 ```
 
-**6. Ship updates:** `npm run add-release -- ./site --version v1.1.0 --allow ...`. The guard checks the newest release, proposes it, and the Owner approves after 24h.
+**6. Ship updates:** either `npm run add-release -- ./dist --version v1.1.0 --allow ...`, or publish GitHub releases (below). The guard checks the newest release, proposes it, and the Owner approves after 24h.
+
+### Official releases from GitHub
+
+Copy `examples/github/namevault-release.yml` into your site's repo and add a `PINATA_JWT` secret. Each published GitHub release then:
+1. builds your site and pins it;
+2. attaches `namevault-manifest.json` (version = tag, CID, commit, allowed contracts) and `namevault-bundle.car` to the release (no chain key involved).
+
+Set `GITHUB_REPO=<you>/<site-repo>` for the guard. It treats a published, non-prerelease GitHub release with a matching manifest as official. It verifies the CAR against the CID, so it doesn't depend on IPFS gateways. `GITHUB_RELEASE_AUTHORS` restricts which accounts may publish releases.
+
+Trust note: anyone who can publish releases on that repo can create an "official" release. That only **proposes** a change: it still waits 24h for the Owner, and every file is still scanned.
 
 To protect a second name, use a second instance folder (`NAMEVAULT_DIR=instances/other`).
 
@@ -148,17 +175,19 @@ src/setup.ts      live setup CLI            src/verify.ts   invariant checks
 src/guard/        watcher (decode), checks (verdict), report (LLM), index (loop, actions, HTTP API)
 scripts/          add-release, balances
 dashboard/        single-page dashboard served by the guard
-demo/             demo sites (v1, v2, evil), demo scripts, and demo/instance (the live myprotocol.eth deployment)
+demo/             demo sites (v1, v2, evil, multi-file v3 / evil-v3), demo scripts, demo/instance (live myprotocol.eth),
+                  demo/instance-adopt (live adopted nvadopt28691.eth)
+.github/actions/  namevault-release composite Action        examples/github/  workflow to copy into a site repo
 spikes/           S0–S3 research scripts + RESULTS.md (what the design is based on)
 ```
 
 ## Honest limitations (hackathon scope)
 
 - **Name custody is option (c)**: the Owner EOA holds the name token, and the vault holds the only `ROLE_SET_RESOLVER`. A leaked Owner key could transfer the token (and its subregistry role) or let the name expire. It **cannot** redirect the resolver. NameHolder (below) fixes this.
-- **No pinning service was configured.** CIDs are real CIDv1 (raw, sha2-256). The guard tries the public gateway first, then the instance's local content-addressed store (`<instance>/ipfs/`), and accepts bytes **only if they hash to the CID**.
-- The release manifest is a local `releases.json`, written by `npm run add-release`. The GitHub Action that builds, pins and publishes it is not built yet.
-- A release is a single HTML file (a raw CIDv1). Multi-file sites need a UnixFS build and a pinning service (roadmap).
-- Setup registers a **new** name. Bringing an already-registered name under NameVault is roadmap work.
+- **Bundle verification.** Bundles are only accepted when every block hashes to the CID and the DAG is complete. Sources, in order: the instance's cached CAR, the GitHub release's CAR, then public trustless gateways (`?format=car`). If none can deliver a verifiable copy, C3 fails and the request is cancelled (fail-closed). Pinata dedicated gateways don't serve CARs, and public gateways rate-limit, so an attacker's CID is often cancelled as "unverifiable" (C2 fails anyway because it's not an official release).
+- **Address scan limits.** The scan finds plain `0x…` addresses in text files. A determined attacker can obfuscate an address in minified JS. C2 (the CID must be an official release) is the strong check.
+- **GitHub flow not yet run end to end.** The reader is tested against a real public repo (no manifests → no releases). A full run needs your site repo with the workflow installed.
+- **Adopting** copies contenthash, common text keys and the ETH address. Other records must be re-added afterwards through a time-locked `setText`/`setAddress` request.
 - The automated test suites were skipped for time. The live on-chain results above are the checks.
 
 ## Roadmap

@@ -1,0 +1,57 @@
+name: NameVault release
+description: >
+  Build the site, pin it to IPFS (Pinata), and attach namevault-manifest.json + namevault-bundle.car
+  to the GitHub release. The NameVault guard reads these to recognise official releases and verify them
+  against the CID. Holds no chain key.
+inputs:
+  site-dir:
+    description: Folder (or single HTML file) to publish, relative to the repo root, e.g. dist
+    required: true
+  build-command:
+    description: Optional command that produces site-dir, e.g. "npm ci && npm run build"
+    required: false
+    default: ''
+  allowed-contracts:
+    description: Comma-separated contract addresses the site is allowed to contain
+    required: false
+    default: ''
+  pinata-jwt:
+    description: Pinata JWT (pass a repository secret). Without it the release is not pinned.
+    required: false
+    default: ''
+  tag:
+    description: Release tag (defaults to the triggering release)
+    required: false
+    default: ${{ github.event.release.tag_name }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+    - name: Build site
+      if: inputs.build-command != ''
+      shell: bash
+      run: ${{ inputs.build-command }}
+    - name: Install NameVault tooling
+      shell: bash
+      run: npm ci --prefix "${{ github.action_path }}/../../.." --no-audit --no-fund
+    - name: Build CID, pin, write manifest + CAR
+      shell: bash
+      env:
+        PINATA_JWT: ${{ inputs.pinata-jwt }}
+        NAMEVAULT_DIR: ${{ runner.temp }}/namevault-instance
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        NV="${{ github.action_path }}/../../.."
+        test -n "$TAG" || { echo "no release tag"; exit 1; }
+        node "$NV/node_modules/tsx/dist/cli.mjs" "$NV/scripts/add-release.ts" "${{ inputs.site-dir }}" \
+          --version "$TAG" --allow "${{ inputs.allowed-contracts }}" --commit "${GITHUB_SHA::7}" \
+          --manifest namevault-manifest.json --car namevault-bundle.car
+    - name: Attach to the release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag }}
+      run: gh release upload "$TAG" namevault-manifest.json namevault-bundle.car --clobber

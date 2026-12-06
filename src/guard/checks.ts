@@ -2,6 +2,7 @@
 // Bundle content is untrusted data: it is only pattern-matched, never interpreted.
 import type { DecodedRecord } from './watcher.ts';
 import type { NVConfig, Release } from '../lib/config.ts';
+import type { OfficialRelease } from '../lib/releases.ts';
 import { ENS } from '../lib/ens.ts';
 
 export type Decision = 'ALLOW' | 'CANCEL';
@@ -11,7 +12,7 @@ export interface Verdict {
   reasons: string[];
   checks: CheckResult[];
   facts: {
-    release?: { version: string; commit: string } | null;
+    release?: { version: string; commit: string; source?: string; url?: string } | null;
     bundle?: { fetched: boolean; source?: string; bytes?: number; files?: number; textFiles?: number; error?: string };
     addressesByFile?: Record<string, string[]>;
     addressesFound?: string[];
@@ -86,8 +87,9 @@ export async function verdict(rec: DecodedRecord, cfg: NVConfig, releases: Relea
     if (rec.fn === 'setContenthash') {
       // C2: CID must come from an official release
       const rel = rec.newCid ? releases.find((r) => r.cid === rec.newCid) : undefined;
-      facts.release = rel ? { version: rel.version, commit: rel.commit } : null;
-      c('C2 official release', !!rel, rel ? `CID matches official release ${rel.version} (commit ${rel.commit})` : `CID ${rec.newCid ?? '?'} is not in any official release manifest`);
+      const o = rel as OfficialRelease | undefined;
+      facts.release = o ? { version: o.version, commit: o.commit, source: o.source, url: o.url } : null;
+      c('C2 official release', !!rel, rel ? `CID matches official release ${rel.version} (commit ${rel.commit}${(rel as OfficialRelease).source === 'github' ? ', GitHub' : ''})` : `CID ${rec.newCid ?? '?'} is not in any official release manifest`);
       // C3: bundle scan (always run, so the report has facts even when C2 already failed)
       const allowed = rel?.allowedContracts ?? [...new Set(releases.flatMap((r) => r.allowedContracts))];
       facts.allowedContracts = allowed;

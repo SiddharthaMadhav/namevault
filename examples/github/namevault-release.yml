@@ -1,0 +1,20 @@
+# Copy to .github/workflows/namevault-release.yml in YOUR site's repository.
+# Publishing a GitHub release then builds the site, pins it to IPFS and attaches the NameVault manifest.
+# Your guard (GITHUB_REPO=<you>/<site-repo>) picks it up, checks it and proposes it (24h, Owner approves).
+name: NameVault release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write        # to attach the manifest + CAR to the release
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: <your-github-user>/namevault/.github/actions/namevault-release@main
+        with:
+          build-command: npm ci && npm run build
+          site-dir: dist
+          allowed-contracts: 0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D,0x1F98431c8aD98523631AE4a59f267346ea31F984
+          pinata-jwt: ${{ secrets.PINATA_JWT }}

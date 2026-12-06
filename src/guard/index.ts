@@ -11,7 +11,8 @@ import { liveChain, txLink, type Chain } from '../lib/chain.ts';
 import { actors } from '../lib/keys.ts';
 import { encodeCancel, encodeApprove, encodeExecuteWithTimeLock, decodeTxIdReturn, opType } from '../lib/blox.ts';
 import { dnsEncode, encodeContenthash, universalContenthash } from '../lib/ens.ts';
-import { loadConfig, loadReleases, FN, sel, ROOT, STATE_PATH, type NVConfig } from '../lib/config.ts';
+import { loadConfig, FN, sel, ROOT, STATE_PATH, type NVConfig } from '../lib/config.ts';
+import { getReleases, githubRepo, githubReleases, type OfficialRelease } from '../lib/releases.ts';
 import { fetchBundle } from '../lib/ipfs.ts';
 import { readPending, readRecord, type DecodedRecord } from './watcher.ts';
 import { verdict, scanBundle, type Verdict } from './checks.ts';
@@ -71,7 +72,7 @@ async function report(rs: RecordState) {
 }
 
 async function proposeLatestRelease(pending: DecodedRecord[]) {
-  const releases = loadReleases();
+  const releases = await getReleases();
   const latest = releases[releases.length - 1];
   if (!latest || latest.cid === currentCid || state.proposed[latest.cid]) return;
   if (pending.some((p) => p.newCid === latest.cid)) return; // someone already requested it
@@ -81,7 +82,7 @@ async function proposeLatestRelease(pending: DecodedRecord[]) {
     state.proposed[latest.cid] = { at: new Date().toISOString(), version: latest.version + ' (refused by own checks)' };
     return save();
   }
-  log(`📦 new official release ${latest.version} (${latest.cid}) passes C2/C3 → proposing setContenthash (24h time lock)`);
+  log(`📦 new official release ${latest.version}${latest.source === 'github' ? ` (GitHub ${latest.url})` : ''} → ${latest.cid} passes C2/C3 → proposing setContenthash (24h time lock)`);
   const params = encodeAbiParameters([{ type: 'bytes' }, { type: 'bytes' }], [dnsEncode(cfg.name), encodeContenthash(latest.cid)]);
   const r = await chain.send('propose', A.guard, cfg.vault!, encodeExecuteWithTimeLock(cfg.resolver!, sel(FN.setContenthash.sig), params, INNER_GAS, opType(FN.setContenthash.op)), { gas: TL_GAS });
   let txId: bigint | undefined;
@@ -93,13 +94,15 @@ async function proposeLatestRelease(pending: DecodedRecord[]) {
 }
 
 let running = false;
+let lastReleases: OfficialRelease[] = [];
 async function tick() {
   if (running) return;
   running = true;
   try {
     currentCid = (await universalContenthash(chain, cfg.name)).cid;
     const pending = await readPending(chain.client, cfg);
-    const releases = loadReleases();
+    const releases = await getReleases();
+    lastReleases = releases;
     for (const rec of pending) {
       let rs = state.records[rec.txId];
       if (!rs) {
@@ -143,7 +146,7 @@ async function verifyCached() {
 function apiRecords() {
   return Object.values(state.records).sort((a, b) => Number(b.rec.txId) - Number(a.rec.txId)).map((rs) => ({
     ...rs, approveCalldata: encodeApprove(BigInt(rs.rec.txId)), cancelCalldata: encodeCancel(BigInt(rs.rec.txId)),
-    release: loadReleases().find((r) => r.cid === rs.rec.newCid)?.version ?? null,
+    release: lastReleases.find((r) => r.cid === rs.rec.newCid)?.version ?? null,
   }));
 }
 
@@ -158,12 +161,15 @@ function serve() {
         return res.end(readFileSync(resolve(ROOT, 'dashboard/index.html')));
       }
       if (url.pathname === '/api/state') {
-        const releases = loadReleases();
+        const releases = lastReleases;
+        const gh = githubRepo() ? await githubReleases() : null;
         return json({
           name: cfg.name, vault: cfg.vault, resolver: cfg.resolver, guard: cfg.guard, owner: cfg.owner, releaser: cfg.releaser,
           currentCid, currentRelease: releases.find((r) => r.cid === currentCid)?.version ?? null,
           gateway: process.env.IPFS_GATEWAY || 'https://ipfs.io', now: Math.floor(Date.now() / 1000),
-          records: apiRecords(), proposed: state.proposed, log: state.log.slice(-60).reverse(), setupTxs: cfg.txs,
+          records: apiRecords(), proposed: state.proposed,
+          releases: releases.map((r) => ({ version: r.version, cid: r.cid, source: r.source, url: r.url, author: r.author })),
+          github: githubRepo() ? { repo: githubRepo(), errors: gh?.errors ?? [] } : null, log: state.log.slice(-60).reverse(), setupTxs: cfg.txs,
         });
       }
       if (url.pathname === '/api/verify') return json(await verifyCached());

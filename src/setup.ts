@@ -15,7 +15,8 @@ import { liveChain, txLink, addrLink, type SendResult } from './lib/chain.ts';
 import { actors } from './lib/keys.ts';
 import { cloneVault, guardBatch, roleBatch, roleHash, TxAction, GC_SEL, CORE_ROLE_HASHES, ACCOUNT_ABI } from './lib/blox.ts';
 import { ENS, REG, RES, registryAbi, resolverAbi, registerName, deployResolver, dnsEncode, encodeContenthash, call, read, universalContenthash } from './lib/ens.ts';
-import { CONFIG_PATH, INSTANCE_DIR, FN, sel, saveConfig, loadReleases, type NVConfig } from './lib/config.ts';
+import { CONFIG_PATH, INSTANCE_DIR, FN, sel, saveConfig, type NVConfig } from './lib/config.ts';
+import { getReleases } from './lib/releases.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
 const A = actors(true);
@@ -68,7 +69,7 @@ await step('vault', async () => {
 const vault = cfg.vault!;
 
 // The initial website is the first official release (add it with `npm run add-release`).
-const firstRelease = loadReleases()[0];
+const firstRelease = (await getReleases())[0];
 if (!cfg.done.resolver && !firstRelease) throw new Error(`no release in ${INSTANCE_DIR}/releases.json: run "npm run add-release -- <site> --version v1.0.0" first`);
 const v1 = cfg.initialCid ?? firstRelease.cid;
 const dns = dnsEncode(name);

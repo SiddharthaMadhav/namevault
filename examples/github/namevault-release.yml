@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: <your-github-user>/namevault/.github/actions/namevault-release@main
+      - uses: SiddharthaMadhav/namevault/.github/actions/namevault-release@master
         with:
           build-command: npm ci && npm run build
           site-dir: dist

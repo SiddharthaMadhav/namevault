@@ -162,7 +162,7 @@ function serve() {
       }
       if (url.pathname === '/api/state') {
         const releases = lastReleases;
-        const gh = githubRepo() ? await githubReleases() : null;
+        const gh = githubRepo() ? await githubReleases().catch((e: any) => ({ releases: [], errors: [e.message as string] })) : null;
         return json({
           name: cfg.name, vault: cfg.vault, resolver: cfg.resolver, guard: cfg.guard, owner: cfg.owner, releaser: cfg.releaser,
           currentCid, currentRelease: releases.find((r) => r.cid === currentCid)?.version ?? null,

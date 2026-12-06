@@ -32,11 +32,15 @@ async function asset(a: any): Promise<Response> {
 }
 
 let cache: { at: number; releases: OfficialRelease[]; errors: string[] } | null = null;
+// Manifests by asset id + updated_at: an unchanged asset is never downloaded twice. Without a token GitHub
+// allows 60 API requests/hour, so the release list is refreshed every 5 minutes instead of every minute.
+const manifests = new Map<string, any>();
+const ttl = () => (process.env.GITHUB_TOKEN?.trim() ? 60_000 : 300_000);
 
 export async function githubReleases(): Promise<{ releases: OfficialRelease[]; errors: string[] }> {
   const repo = githubRepo();
   if (!repo) return { releases: [], errors: [] };
-  if (cache && Date.now() - cache.at < 60_000) return cache;
+  if (cache && Date.now() - cache.at < ttl()) return cache;
   const errors: string[] = [];
   const out: OfficialRelease[] = [];
   const authors = (process.env.GITHUB_RELEASE_AUTHORS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -51,9 +55,14 @@ export async function githubReleases(): Promise<{ releases: OfficialRelease[]; e
       const m = (r.assets ?? []).find((a: any) => a.name === MANIFEST);
       if (!m) continue;
       try {
-        const mr = await asset(m);
-        if (!mr.ok) throw new Error(`manifest download HTTP ${mr.status}`);
-        const j: any = await mr.json();
+        const key = `${m.id}:${m.updated_at}`;
+        let j: any = manifests.get(key);
+        if (!j) {
+          const mr = await asset(m);
+          if (!mr.ok) throw new Error(`manifest download HTTP ${mr.status}`);
+          j = await mr.json();
+          manifests.set(key, j);
+        }
         if (j.version !== r.tag_name) throw new Error(`manifest version ${j.version} != tag ${r.tag_name}`);
         const cid = CID.parse(String(j.cid)).toV1().toString();
         const allowed = Array.isArray(j.allowedContracts) ? j.allowedContracts.map(String) : [];
@@ -65,7 +74,14 @@ export async function githubReleases(): Promise<{ releases: OfficialRelease[]; e
     }
     // GitHub lists newest first; we want oldest → newest so "latest" is last.
     out.sort((a, b) => a.builtAt.localeCompare(b.builtAt));
-  } catch (e: any) { errors.push(e.message); }
+  } catch (e: any) {
+    // GitHub unreachable or rate-limited: keep the last good list. Dropping it would make the guard treat
+    // pending requests for official releases as unofficial and cancel them.
+    errors.push(e.message);
+    if (cache) { cache = { at: Date.now(), releases: cache.releases, errors }; return cache; }
+    // Never fetched successfully: no decision can be made yet (the caller's tick fails and retries).
+    throw new Error(`official releases unknown: ${e.message}`);
+  }
   cache = { at: Date.now(), releases: out, errors };
   return cache;
 }

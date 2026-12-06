@@ -79,6 +79,7 @@ These on-chain results are the checks. Every line was produced by the scripts in
 | ✅ | Guard EOA writes `resolver.setContenthash` directly → reverts `EACUnauthorizedAccountRoles` | [0x0357…3b23](https://sepolia.etherscan.io/tx/0x03572361986de7f0687a3e8901f18f47231f4173039b4e07b96de2d24f3b7233) |
 | ✅ | Site unchanged throughout: still v1 via the Universal Resolver | — |
 | ✅ | **Existing name adopted**: `nvadopt28691.eth` was registered the normal way with its own resolver and records, then `npm run setup -- --adopt` moved it under a new vault with records unchanged. `verify` 23/23. The Owner can no longer point it back at the old resolver or re-grant itself the role | [switch 0x7983…a830](https://sepolia.etherscan.io/tx/0x79d8836ac2cb7fc2b43a0e24925b795650ca45209e451f82ab33bfaca5e3a830) |
+| ✅ | **GitHub release → on-chain proposal**: publishing release `v3.0.0` in [namevault-demo-site](https://github.com/SiddharthaMadhav/namevault-demo-site/releases/tag/v3.0.0) ran the NameVault Action, which attached the manifest and CAR (its CID is identical to a local build). The guard downloaded the CAR from the release, verified it against the CID, scanned all 3 files, proposed it (request #10, 24h time lock) and rated it ALLOW | [propose 0xd3dc…7054](https://sepolia.etherscan.io/tx/0xd3dc4f2c8e16035f5d7bbc57120c34401580298a9f76b010ebdcf3c3ed547054) |
 | ⏳ | Owner approves v2 after the lock ends (2026-12-06 21:02 UTC): `npm run demo:approve` | — |
 
 ## Use NameVault for your own ENS name
@@ -144,7 +145,7 @@ npm run guard
 
 ### Official releases from GitHub
 
-Copy `examples/github/namevault-release.yml` into your site's repo and add a `PINATA_JWT` secret. Each published GitHub release then:
+Copy `examples/github/namevault-release.yml` into your site's repo (a working example: [namevault-demo-site](https://github.com/SiddharthaMadhav/namevault-demo-site)) and add a `PINATA_JWT` secret. Each published GitHub release then:
 1. builds your site and pins it;
 2. attaches `namevault-manifest.json` (version = tag, CID, commit, allowed contracts) and `namevault-bundle.car` to the release (no chain key involved).
 
@@ -186,7 +187,7 @@ spikes/           S0–S3 research scripts + RESULTS.md (what the design is base
 - **Name custody is option (c)**: the Owner EOA holds the name token, and the vault holds the only `ROLE_SET_RESOLVER`. A leaked Owner key could transfer the token (and its subregistry role) or let the name expire. It **cannot** redirect the resolver. NameHolder (below) fixes this.
 - **Bundle verification.** Bundles are only accepted when every block hashes to the CID and the DAG is complete. Sources, in order: the instance's cached CAR, the GitHub release's CAR, then public trustless gateways (`?format=car`). If none can deliver a verifiable copy, C3 fails and the request is cancelled (fail-closed). Pinata dedicated gateways don't serve CARs, and public gateways rate-limit, so an attacker's CID is often cancelled as "unverifiable" (C2 fails anyway because it's not an official release).
 - **Address scan limits.** The scan finds plain `0x…` addresses in text files. A determined attacker can obfuscate an address in minified JS. C2 (the CID must be an official release) is the strong check.
-- **GitHub flow not yet run end to end.** The reader is tested against a real public repo (no manifests → no releases). A full run needs your site repo with the workflow installed.
+- **GitHub trust.** Anyone who can publish releases on the site repo can create an "official" release (narrow it with `GITHUB_RELEASE_AUTHORS`). It still only proposes: 24h public time lock, the bundle scan applies, and only the Owner approves. If GitHub is unreachable the guard keeps the last good release list; if it has never loaded one, it makes no decisions until it can.
 - **Adopting** copies contenthash, common text keys and the ETH address. Other records must be re-added afterwards through a time-locked `setText`/`setAddress` request.
 - The automated test suites were skipped for time. The live on-chain results above are the checks.
 
@@ -195,4 +196,4 @@ spikes/           S0–S3 research scripts + RESULTS.md (what the design is base
 - **NameHolder.** ENSv2 name tokens can't be held by a Bloxchain account (the receiver hook reverts `NotSupported()`, see `spikes/RESULTS.md`). The plan is a ~50-line immutable receiver contract with no owner, no admin and no upgrade path. It accepts ERC-1155 only from the registry and exposes only `setResolver` and `transferName`, callable only by the vault (time-locked; guard cancel-only). This closes the "leaked Owner key transfers the token" gap, and `verify` will pin its code hash.
 - **Emergency path.** A two-key hotfix: the guard verifies a CI-tagged hotfix, the Owner signs and the Broadcaster submits `requestAndApproveExecution`, with no time lock. Plus a **Safe Mode** contract that can only set a pre-registered maintenance-page CID instantly, and an incident mode that auto-cancels everything and removes leaked keys from roles.
 - **Protected badge.** A public page showing for any ENS name whether its records are vault-only, time-locked and guarded, based on the same checks as `verify`.
-- GitHub Action release pipeline (build → CID → pin → manifest), renewal relay, Telegram/Discord alerts, continuous permission audits.
+- Renewal relay, Telegram/Discord alerts, continuous permission audits.

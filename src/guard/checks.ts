@@ -12,7 +12,8 @@ export interface Verdict {
   checks: CheckResult[];
   facts: {
     release?: { version: string; commit: string } | null;
-    bundle?: { fetched: boolean; source?: string; bytes?: number; error?: string };
+    bundle?: { fetched: boolean; source?: string; bytes?: number; files?: number; textFiles?: number; error?: string };
+    addressesByFile?: Record<string, string[]>;
     addressesFound?: string[];
     unknownAddresses?: string[];
     allowedContracts?: string[];
@@ -20,7 +21,7 @@ export interface Verdict {
   };
 }
 
-export type BundleFetcher = (cid: string) => Promise<{ ok: true; source: string; text: string; bytes: number } | { ok: false; error: string }>;
+export type BundleFetcher = (cid: string) => Promise<import('../lib/ipfs.ts').Bundle>;
 
 const ADDR_RE = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
 const INJECTION_RES: [string, RegExp][] = [
@@ -42,14 +43,26 @@ export function scanInjection(text: string): { marker: string; excerpt: string }
   }
   return out;
 }
+function scanInjectionFiles(files: { path: string; text?: string }[]) {
+  const seen = new Set<string>();
+  const out: { marker: string; excerpt: string }[] = [];
+  for (const f of files) for (const i of f.text ? scanInjection(f.text) : []) {
+    if (seen.has(i.marker)) continue;
+    seen.add(i.marker); out.push({ marker: i.marker, excerpt: `[${f.path}] ${i.excerpt}` });
+  }
+  return out;
+}
 
-/** C3 + C5 over one bundle. Shared by verdict() and by the proposal path. */
+/** C3 + C5 over EVERY file of a bundle (HTML, JS, CSS, JSON, …). Shared by verdict() and the proposal path. */
 export async function scanBundle(cid: string, allowed: string[], fetchBundle: BundleFetcher) {
   const b = await fetchBundle(cid);
-  if (!b.ok) return { bundle: { fetched: false, error: b.error }, found: [] as string[], unknown: [] as string[], injection: [] as { marker: string; excerpt: string }[] };
-  const found = scanAddresses(b.text);
+  if (!b.ok) return { bundle: { fetched: false, error: b.error }, found: [] as string[], unknown: [] as string[], byFile: {} as Record<string, string[]>, injection: [] as { marker: string; excerpt: string }[] };
   const allow = new Set(allowed.map((a) => a.toLowerCase()));
-  return { bundle: { fetched: true, source: b.source, bytes: b.bytes }, found, unknown: found.filter((a) => !allow.has(a)), injection: scanInjection(b.text) };
+  const byFile: Record<string, string[]> = {};
+  for (const f of b.files) if (f.text) { const a = scanAddresses(f.text); if (a.length) byFile[f.path] = a; }
+  const found = [...new Set(Object.values(byFile).flat())];
+  const textFiles = b.files.filter((f) => f.text !== undefined).length;
+  return { bundle: { fetched: true, source: b.source, bytes: b.bytes, files: b.files.length, textFiles }, found, unknown: found.filter((a) => !allow.has(a)), byFile, injection: scanInjectionFiles(b.files) };
 }
 
 export async function verdict(rec: DecodedRecord, cfg: NVConfig, releases: Release[], fetchBundle: BundleFetcher): Promise<Verdict> {
@@ -80,9 +93,14 @@ export async function verdict(rec: DecodedRecord, cfg: NVConfig, releases: Relea
       facts.allowedContracts = allowed;
       if (rec.newCid) {
         const s = await scanBundle(rec.newCid, allowed, fetchBundle);
-        facts.bundle = s.bundle; facts.addressesFound = s.found; facts.unknownAddresses = s.unknown; facts.injectionMarkers = s.injection;
+        facts.bundle = s.bundle; facts.addressesFound = s.found; facts.unknownAddresses = s.unknown; facts.injectionMarkers = s.injection; facts.addressesByFile = s.byFile;
         if (!s.bundle.fetched) c('C3 bundle scan', false, `bundle could not be fetched/verified: ${s.bundle.error}`);
-        else c('C3 bundle scan', s.unknown.length === 0, s.unknown.length ? `unknown address(es) in bundle: ${s.unknown.join(', ')}` : `${s.found.length} address(es) found, all in allowedContracts`);
+        else {
+          const where = (a: string) => Object.entries(s.byFile).filter(([, l]) => l.includes(a)).map(([f]) => f).join(', ');
+          c('C3 bundle scan', s.unknown.length === 0, s.unknown.length
+            ? `unknown address(es) in bundle: ${s.unknown.map((a) => `${a} (in ${where(a)})`).join(', ')}`
+            : `${s.bundle.files} file(s) scanned, ${s.found.length} address(es) found, all in allowedContracts`);
+        }
         // C5: report-only, never a reason to allow
         if (s.injection.length) c('C5 injection markers', false, `bundle contains text aimed at automated reviewers: ${s.injection.map((i) => i.marker).join('; ')}`, true);
       }

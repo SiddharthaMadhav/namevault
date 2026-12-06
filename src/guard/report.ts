@@ -22,6 +22,7 @@ export interface ReportFacts {
   bundle?: Verdict['facts']['bundle'];
   addressesFound?: string[];
   unknownAddresses?: string[];
+  addressesByFile?: Record<string, string[]>;
   allowedContracts?: string[];
   untrustedInjectionExcerpts?: { marker: string; excerpt: string }[];
   guardAction: string;
@@ -32,7 +33,7 @@ export function buildFacts(rec: DecodedRecord, v: Verdict, currentCid: string | 
     txId: rec.txId, function: rec.fn, requester: { address: rec.requester, role: rec.requesterRole }, target: rec.target,
     protectedName, currentCid, proposedCid: rec.newCid, matchedRelease: v.facts.release, args: rec.args,
     releaseTimeUtc: new Date(rec.releaseTime * 1000).toISOString(), verdict: v.decision, reasons: v.reasons, checks: v.checks,
-    bundle: v.facts.bundle, addressesFound: v.facts.addressesFound, unknownAddresses: v.facts.unknownAddresses,
+    bundle: v.facts.bundle, addressesFound: v.facts.addressesFound, unknownAddresses: v.facts.unknownAddresses, addressesByFile: v.facts.addressesByFile,
     allowedContracts: v.facts.allowedContracts, untrustedInjectionExcerpts: v.facts.injectionMarkers, guardAction,
   };
 }

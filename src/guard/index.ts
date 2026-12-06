@@ -175,10 +175,12 @@ function serve() {
         return res.end(rs?.report?.markdown ?? 'no report');
       }
       if (url.pathname === '/site') {
-        // Serve a CID's bytes from the content-addressed store (local stand-in for an IPFS gateway).
+        // Serve a verified copy of a CID's site (stand-in for a gateway when content isn't pinned).
         const b = await fetchBundle(url.searchParams.get('cid') ?? '');
-        res.writeHead(b.ok ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
-        return res.end(b.ok ? b.text : b.error);
+        const want = url.searchParams.get('path') || 'index.html';
+        const f = b.ok ? b.files.find((x) => x.path === want) ?? b.files[0] : undefined;
+        res.writeHead(f?.text !== undefined ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end(f?.text ?? (b.ok ? 'not a text file' : b.error));
       }
       res.writeHead(404); res.end('not found');
     } catch (e: any) {
